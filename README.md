@@ -58,10 +58,10 @@ cd "c:\Users\16736\Desktop\管理\Hospital-Insight"
 ```
 
 ### 方式二：分步手动启动
-**1. 启动后端（端口 `8000`）**
+**1. 启动后端（端口 `8001`）**
 ```powershell
 cd "c:\Users\16736\Desktop\管理\Hospital-Insight\backend"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
 **2. 启动前端（端口 `5173`）**
@@ -71,8 +71,8 @@ npm run dev
 ```
 
 - **前端访问地址**：`http://127.0.0.1:5173`
-- **后端健康检查**：`http://127.0.0.1:8000/health`
-- **后端 OpenAPI 文档**：`http://127.0.0.1:8000/docs`
+- **后端健康检查**：`http://127.0.0.1:8001/health`
+- **后端 OpenAPI 文档**：`http://127.0.0.1:8001/docs`
 
 ### 切换至 PostgreSQL（当 Docker/WSL 或医院原生 PostgreSQL 就绪时）
 1. 复制 `.env.example` 为 `.env`

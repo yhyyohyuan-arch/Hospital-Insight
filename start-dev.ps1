@@ -23,8 +23,8 @@ if (-not (Test-Path (Join-Path $FrontendDir "node_modules"))) {
     Pop-Location
 }
 
-Write-Host "启动后端 FastAPI (http://127.0.0.1:8000)..." -ForegroundColor Green
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$BackendDir'; .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
+Write-Host "启动后端 FastAPI (http://127.0.0.1:8001)..." -ForegroundColor Green
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$BackendDir'; .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload"
 
 Write-Host "启动前端 Vite (http://127.0.0.1:5173)..." -ForegroundColor Green
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$FrontendDir'; npm run dev"
@@ -32,5 +32,5 @@ Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$Fr
 Write-Host ""
 Write-Host "启动指令已发出：" -ForegroundColor Cyan
 Write-Host "  前端页面：http://127.0.0.1:5173"
-Write-Host "  后端健康检查：http://127.0.0.1:8000/health"
-Write-Host "  后端 API 文档：http://127.0.0.1:8000/docs"
+Write-Host "  后端健康检查：http://127.0.0.1:8001/health"
+Write-Host "  后端 API 文档：http://127.0.0.1:8001/docs"
