@@ -1,0 +1,71 @@
+import React from 'react';
+import { ConfigProvider, Spin } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout } from './components/AppLayout';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { DataCenterPage } from './pages/DataCenterPage';
+import { DrgPage } from './pages/DrgPage';
+import { InsuranceAuditPage } from './pages/InsuranceAuditPage';
+import { LoginPage } from './pages/LoginPage';
+import { OverviewPage } from './pages/OverviewPage';
+import { ReservedPage } from './pages/ReservedPage';
+import { SystemPage } from './pages/SystemPage';
+import { TcmPage } from './pages/TcmPage';
+
+const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Spin size="large" tip="正在校验登录会话..." />
+      </div>
+    );
+  }
+  if (!user) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+};
+
+export const App: React.FC = () => {
+  return (
+    <ConfigProvider
+      locale={zhCN}
+      theme={{
+        token: {
+          colorPrimary: '#0d7377',
+          colorInfo: '#0d7377',
+          borderRadius: 8,
+        },
+      }}
+    >
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <AppLayout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<OverviewPage />} />
+              <Route path="drg" element={<DrgPage />} />
+              <Route path="insurance-audit" element={<InsuranceAuditPage />} />
+              <Route path="tcm" element={<TcmPage />} />
+              <Route path="data-center" element={<DataCenterPage />} />
+              <Route path="reserved/department" element={<ReservedPage moduleKey="department" />} />
+              <Route path="reserved/pathway" element={<ReservedPage moduleKey="pathway" />} />
+              <Route path="reserved/reports" element={<ReservedPage moduleKey="reports" />} />
+              <Route path="system" element={<SystemPage />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </ConfigProvider>
+  );
+};
+
+export default App;

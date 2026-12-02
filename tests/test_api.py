@@ -1,0 +1,183 @@
+import io
+import json
+import sys
+from pathlib import Path
+
+import openpyxl
+import pytest
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def _login(client: TestClient, username: str, password: str) -> str:
+    resp = client.post("/api/v1/auth/login", json={"username": username, "password": password})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["access_token"]
+
+
+def _headers(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_health_endpoint(client: TestClient):
+    res = client.get("/health")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["database_connected"] is True
+    assert body["recommendations_enabled"] is False
+
+
+def test_auth_and_rbac_isolation(client: TestClient):
+    # Invalid password must fail
+    bad = client.post("/api/v1/auth/login", json={"username": "dean", "password": "wrong"})
+    assert bad.status_code == 401
+
+    # Unauthenticated request must fail
+    assert client.get("/api/v1/dashboard/overview").status_code == 401
+
+    # Dean cannot access user management
+    dean_token = _login(client, "dean", "Dean@2026")
+    assert client.get("/api/v1/system/users", headers=_headers(dean_token)).status_code == 403
+
+    # Dept director row-level isolation (director_w2 bound to 外二科)
+    w2_token = _login(client, "director_w2", "Dept@2026")
+    me = client.get("/api/v1/auth/me", headers=_headers(w2_token)).json()
+    assert me["role"] == "dept_director"
+    assert me["department_name"] == "外二科"
+
+    # Director can view own overview
+    own = client.get("/api/v1/dashboard/overview", headers=_headers(w2_token))
+    assert own.status_code == 200
+    assert len(own.json()["department_breakdown"]) == 1
+    assert own.json()["department_breakdown"][0]["department_name"] == "外二科"
+
+    # Director blocked from viewing another department (id=1 is 内一科)
+    cross = client.get("/api/v1/dashboard/overview?department_id=1", headers=_headers(w2_token))
+    assert cross.status_code == 403
+
+
+def test_dashboard_periods_and_suspect_detection(client: TestClient):
+    token = _login(client, "dean", "Dean@2026")
+    for period in ("day", "week", "month", "year"):
+        r = client.get(f"/api/v1/dashboard/overview?period={period}&anchor_date=2026-11-30", headers=_headers(token))
+        assert r.status_code == 200
+        body = r.json()
+        assert len(body["cards"]) == 8
+        assert len(body["department_breakdown"]) == 14
+
+    # 2026-09 has intentional missing data for 五官科 -> must flag suspect
+    sep = client.get("/api/v1/dashboard/overview?period=month&anchor_date=2026-09-30", headers=_headers(token))
+    assert sep.status_code == 200
+    assert sep.json()["data_quality"]["status"] == "suspect"
+    assert sep.json()["data_quality"]["period_suspect_records"] >= 3
+
+
+def test_drg_and_case_traceability(client: TestClient):
+    token = _login(client, "ops", "Ops@2026")
+    ov = client.get("/api/v1/drg/overview", headers=_headers(token))
+    assert ov.status_code == 200
+    body = ov.json()
+    assert body["summary"]["total_cases"] >= 160
+    assert len(body["group_profit_ranking"]) > 0
+
+    first_group = body["group_profit_ranking"][0]
+    assert len(first_group["case_nos"]) == first_group["case_count"]
+
+    comp = client.get(f"/api/v1/drg/groups/{first_group['drg_code']}/compare", headers=_headers(token))
+    assert comp.status_code == 200
+    assert comp.json()["case_count"] == first_group["case_count"]
+
+    first_case_no = first_group["case_nos"][0]
+    detail = client.get(f"/api/v1/drg/cases/{first_case_no}", headers=_headers(token))
+    assert detail.status_code == 200
+    assert len(detail.json()["fee_items"]) > 0
+
+
+def test_insurance_five_reasonableness_audit(client: TestClient):
+    token = _login(client, "auditor", "Audit@2026")
+    res = client.get("/api/v1/insurance-audit/cases", headers=_headers(token))
+    assert res.status_code == 200
+    body = res.json()
+    assert body["explicit_anomaly_cases"] > 0
+
+    flagged_case = body["cases"][0]["case_no"]
+    rep = client.get(f"/api/v1/insurance-audit/cases/{flagged_case}", headers=_headers(token))
+    assert rep.status_code == 200
+    dims = rep.json()["dimensions"]
+    assert len(dims) == 5
+    verdicts = {d["verdict"] for d in dims}
+    assert any(v.startswith("无法判断") for v in verdicts) or "明确异常" in verdicts
+
+
+def test_tcm_and_drg30_simulation(client: TestClient):
+    token = _login(client, "dean", "Dean@2026")
+    tcm = client.get("/api/v1/tcm/overview", headers=_headers(token))
+    assert tcm.status_code == 200
+    assert tcm.json()["policy_target_checker"]["target_pct"] == 40.0
+
+    sim = client.get("/api/v1/tcm/drg30-simulation", headers=_headers(token))
+    assert sim.status_code == 200
+    assert sim.json()["effective_date"] == "2027-01-01"
+    assert sim.json()["summary"]["simulated_cases"] > 0
+
+
+def test_excel_template_and_alias_cleaning_upload(client: TestClient):
+    token = _login(client, "ops", "Ops@2026")
+
+    # Download all 3 templates
+    for tpl in ("ops", "drg", "fee"):
+        r = client.get(f"/api/v1/data-center/templates/{tpl}", headers=_headers(token))
+        assert r.status_code == 200
+        assert len(r.content) > 1000
+
+    # Build a small Excel with dirty alias "外二科（泌尿外科）" and commit
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["统计日期", "科室", "门诊人次", "出院人数", "手术台次", "实际开放床日", "实际占用床日", "医疗收入(元)", "医疗支出(元)", "耗材支出(元)"])
+    ws.append(["2026-12-01", "外二科（泌尿外科）", 35, 5, 3, 38, 33.0, 48000.0, 41000.0, 11000.0])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+
+    insp = client.post(
+        "/api/v1/data-center/upload/inspect",
+        headers=_headers(token),
+        data={"import_type": "ops"},
+        files={"file": ("test_ops.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert insp.status_code == 200
+    mapping = insp.json()["auto_mapping"]
+    assert mapping["department"] == "科室"
+
+    commit = client.post(
+        "/api/v1/data-center/upload/commit",
+        headers=_headers(token),
+        data={"import_type": "ops", "column_mapping_json": json.dumps(mapping, ensure_ascii=False)},
+        files={"file": ("test_ops.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert commit.status_code == 200
+    cbody = commit.json()
+    assert cbody["inserted_rows"] == 1
+    assert cbody["cleaned_department_aliases"] == 1
+
+
+def test_reserved_integrations_contract(client: TestClient):
+    token = _login(client, "admin", "Admin@2026")
+    res = client.get("/api/v1/system/integrations/reserved", headers=_headers(token))
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ai_provider"]["enabled"] is False
+    assert body["tracelens"]["enabled"] is False
+    assert body["dingtalk"]["enabled"] is False

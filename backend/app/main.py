@@ -1,0 +1,67 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from app.api import auth, dashboard, data_center, drg, insurance_audit, system, tcm
+from app.core.config import settings
+from app.core.database import Base, SessionLocal, engine
+from app.models import tables  # noqa: F401
+from app.modules.data_processing.seed_demo import seed_demo_data
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_demo_data(db, reset=False)
+    finally:
+        db.close()
+    yield
+
+
+app = FastAPI(
+    title="Hospital Insight API",
+    description="医院经营分析与 DRG 精细化运营管理平台（客观数据驱动 · 证据可追溯 · 预留 AI/TraceLens/HIS/钉钉标准接口）",
+    version=settings.APP_VERSION,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router)
+app.include_router(dashboard.router)
+app.include_router(data_center.router)
+app.include_router(drg.router)
+app.include_router(insurance_audit.router)
+app.include_router(tcm.router)
+app.include_router(system.router)
+
+
+@app.get("/health", tags=["健康检查"])
+def health_check():
+    db_ok = False
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+            db_ok = True
+    except Exception:
+        db_ok = False
+
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "app": settings.APP_NAME,
+        "version": settings.APP_VERSION,
+        "hospital_name": settings.HOSPITAL_DISPLAY_NAME,
+        "database_dialect": settings.db_dialect,
+        "database_connected": db_ok,
+        "recommendations_enabled": False,
+        "tracelens_connected": settings.TRACELENS_ENABLED,
+    }
