@@ -69,7 +69,7 @@ export const OverviewPage: React.FC = () => {
     return {
       tooltip: { trigger: 'axis' },
       legend: { data: ['医疗收入', '医疗支出', '耗材支出'], bottom: 0 },
-      grid: { left: 56, right: 24, top: 24, bottom: 42 },
+      grid: { left: 64, right: 24, top: 38, bottom: 42 },
       xAxis: { type: 'category', data: labels },
       yAxis: { type: 'value', name: unitLabel },
       series: [
@@ -104,7 +104,7 @@ export const OverviewPage: React.FC = () => {
     return {
       tooltip: { trigger: 'axis' },
       legend: { data: ['门诊人次', '出院人数', '床位使用率(%)'], bottom: 0 },
-      grid: { left: 56, right: 52, top: 24, bottom: 42 },
+      grid: { left: 64, right: 56, top: 38, bottom: 42 },
       xAxis: { type: 'category', data: labels },
       yAxis: [
         { type: 'value', name: '人次/人' },

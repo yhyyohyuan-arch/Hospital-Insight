@@ -69,7 +69,8 @@ export const DrgPage: React.FC = () => {
           return `<b>${d.department_name}</b><br/>CMI: ${d.cmi.toFixed(2)}<br/>结余比: ${d.surplus_ratio.toFixed(2)}%<br/>病例数: ${d.case_count}<br/>盈亏: ${d.profit_loss.toFixed(2)}元`;
         },
       },
-      xAxis: { type: 'value', name: 'CMI（病例组合指数）' },
+      grid: { left: 58, right: 28, top: 36, bottom: 48 },
+      xAxis: { type: 'value', name: 'CMI（病例组合指数）', nameLocation: 'middle', nameGap: 28 },
       yAxis: { type: 'value', name: '结余比(%)' },
       series: [
         {
@@ -99,8 +100,8 @@ export const DrgPage: React.FC = () => {
     const groups = (data?.group_profit_ranking || []).slice(0, 12);
     return {
       tooltip: { trigger: 'axis' },
-      grid: { left: 110, right: 32, top: 16, bottom: 28 },
-      xAxis: { type: 'value', name: '盈亏(元)' },
+      grid: { left: 86, right: 28, top: 20, bottom: 46 },
+      xAxis: { type: 'value', name: '盈亏(元)', nameLocation: 'middle', nameGap: 26 },
       yAxis: { type: 'category', data: groups.map((g: any) => `${g.drg_code}`) },
       series: [
         {
