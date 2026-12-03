@@ -9,6 +9,7 @@ from app.core.database import Base, SessionLocal, engine
 from app.models import tables  # noqa: F401
 from app.modules.data_processing.seed_demo import seed_demo_data
 from app.modules.drg_intelligence import models as drg_intel_models  # noqa: F401
+from app.modules.drg_intelligence.router import cockpit_router as drg_intel_cockpit_router
 from app.modules.drg_intelligence.router import router as drg_intel_router
 from app.modules.drg_intelligence.seed_synthetic import seed_drg_intelligence_foundation
 
@@ -49,6 +50,7 @@ app.include_router(insurance_audit.router)
 app.include_router(tcm.router)
 app.include_router(system.router)
 app.include_router(drg_intel_router)
+app.include_router(drg_intel_cockpit_router)
 
 
 @app.get("/health", tags=["健康检查"])

@@ -31,9 +31,14 @@ from app.modules.drg_intelligence.models import (
     DrgIntelIndicatorDict,
     DrgIntelSettlement,
 )
+from app.modules.drg_intelligence.cockpit_service import (
+    build_cockpit_group_detail,
+    build_cockpit_overview,
+)
 from app.modules.drg_intelligence.seed_synthetic import DRG_VERSION, seed_drg_intelligence_foundation
 
 router = APIRouter(prefix="/api/v1/drg-intel/foundation", tags=["DRG Intelligence 数据基础 (Task 04.0)"])
+cockpit_router = APIRouter(prefix="/api/v1/drg-intel/cockpit", tags=["DRG 运营驾驶舱 (Task 04.1)"])
 
 DEMO_POLICY_META = {
     "is_demo": True,
@@ -400,3 +405,49 @@ def reseed_drg_intel(
     result = seed_drg_intelligence_foundation(db, reset=True)
     write_audit_log(db, current_user, "reseed_drg_intelligence_demo", "drg_intelligence", result)
     return result
+
+
+@cockpit_router.get("/overview")
+def get_cockpit_overview(
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    department_id: Optional[int] = Query(default=None),
+    drg_version: Optional[str] = Query(default=None),
+    drg_code: Optional[str] = Query(default=None),
+    sort_by: str = Query(
+        default="priority_score",
+        pattern=r"^(priority_score|drg_balance|loss_case_ratio|case_count|cost_cv_pct|trend_delta)$",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scoped_dept_id = resolve_department_scope(current_user, department_id)
+    return build_cockpit_overview(
+        db=db,
+        month=month,
+        department_id=scoped_dept_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+        sort_by=sort_by,
+    )
+
+
+@cockpit_router.get("/groups/{drg_code}")
+def get_cockpit_group_detail(
+    drg_code: str,
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    department_id: Optional[int] = Query(default=None),
+    drg_version: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scoped_dept_id = resolve_department_scope(current_user, department_id)
+    detail = build_cockpit_group_detail(
+        db=db,
+        drg_code=drg_code,
+        month=month,
+        department_id=scoped_dept_id,
+        drg_version=drg_version,
+    )
+    if not detail:
+        raise HTTPException(status_code=404, detail="未找到该 DRG 病组或当前角色无权查看该科室病组")
+    return detail

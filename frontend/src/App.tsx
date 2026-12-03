@@ -6,6 +6,7 @@ import { AppLayout } from './components/AppLayout';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataCenterPage } from './pages/DataCenterPage';
 import { DepartmentAnalyticsPage } from './pages/DepartmentAnalyticsPage';
+import { DrgIntelligenceCockpitPage } from './pages/DrgIntelligenceCockpitPage';
 import { DrgPage } from './pages/DrgPage';
 import { InsuranceAuditPage } from './pages/InsuranceAuditPage';
 import { LoginPage } from './pages/LoginPage';
@@ -63,6 +64,7 @@ export const App: React.FC = () => {
             >
               <Route index element={<OverviewPage />} />
               <Route path="departments" element={<DepartmentAnalyticsPage />} />
+              <Route path="drg-intelligence" element={<DrgIntelligenceCockpitPage />} />
               <Route path="drg" element={<DrgPage />} />
               <Route path="insurance-audit" element={<InsuranceAuditPage />} />
               <Route path="tcm" element={<TcmPage />} />

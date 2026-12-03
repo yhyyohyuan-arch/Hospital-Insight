@@ -9,6 +9,7 @@ import {
   FileTextOutlined,
   LogoutOutlined,
   MedicineBoxOutlined,
+  RadarChartOutlined,
   SettingOutlined,
   TeamOutlined,
   UserOutlined,
@@ -29,7 +30,8 @@ export const AppLayout: React.FC = () => {
   const menuItems = [
     { key: '/', icon: <DashboardOutlined />, label: '院长经营驾驶舱' },
     { key: '/departments', icon: <TeamOutlined />, label: '科室经营分析中心' },
-    { key: '/drg', icon: <BarChartOutlined />, label: 'DRG 运营分析' },
+    { key: '/drg-intelligence', icon: <RadarChartOutlined />, label: 'DRG 运营驾驶舱' },
+    { key: '/drg', icon: <BarChartOutlined />, label: 'DRG 明细与六步法' },
     { key: '/insurance-audit', icon: <AuditOutlined />, label: '医保五合理核查' },
     { key: '/tcm', icon: <MedicineBoxOutlined />, label: '中医特色与 DRG 3.0' },
     ...(hasPermission('data_center:read')
