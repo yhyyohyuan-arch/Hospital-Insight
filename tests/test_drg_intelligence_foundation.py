@@ -92,11 +92,12 @@ def test_03_group_summary_reconciles_from_cases(client: TestClient):
         ]
         setts = db.query(DrgIntelSettlement).filter(DrgIntelSettlement.case_id.in_(cids)).all()
         settled = [s for s in setts if s.settlement_status == "settled"]
-        pay_sum = round(sum(s.drg_payable for s in settled), 2)
-        cost_settled = round(sum(s.actual_total_cost for s in settled), 2)
+        from decimal import Decimal
+        pay_sum = sum((s.drg_payable for s in settled), Decimal("0.00"))
+        cost_settled = sum((s.actual_total_cost for s in settled), Decimal("0.00"))
         assert g0["case_count"] == len(cids)
-        assert g0["drg_payable_total"] == pay_sum
-        assert g0["drg_balance"] == round(pay_sum - cost_settled, 2)
+        assert Decimal(str(g0["drg_payable_total"])) == pay_sum
+        assert Decimal(str(g0["drg_balance"])) == pay_sum - cost_settled
     finally:
         db.close()
 
