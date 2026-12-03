@@ -8,8 +8,10 @@ from sqlalchemy.orm import Session
 from app.models.tables import Department
 from app.modules.drg_intelligence.calculations import (
     CALC_RULE_VERSION,
+    ZERO,
     calc_drg_balance,
     calc_surplus_ratio_pct,
+    to_decimal,
 )
 from app.modules.drg_intelligence.models import (
     DrgIntelAnalysisRule,
@@ -285,19 +287,19 @@ def seed_drg_intelligence_foundation(db: Session, reset: bool = False) -> dict[s
                 unclassified_items += 1
 
             expense_objs: list[DrgIntelExpenseItem] = []
-            exact_case_cost = 0.0
+            exact_case_cost = ZERO
             for idx_item, (cat_code, raw_subj, sub_c, item_name, amt, qty) in enumerate(raw_items, start=1):
                 cat = cat_by_code[cat_code]
-                amt_r = round(amt, 2)
-                exact_case_cost = round(exact_case_cost + amt_r, 2)
-                uprice = round(amt_r / qty, 2) if qty > 0 else amt_r
+                amt_d = to_decimal(amt)
+                exact_case_cost = exact_case_cost + amt_d
+                uprice_d = to_decimal(amt_d / to_decimal(qty)) if qty > 0 else amt_d
                 expense_objs.append(DrgIntelExpenseItem(
                     case_id=case.id,
                     category_id=cat.id,
                     raw_item_name=item_name,
                     raw_subject=raw_subj,
-                    raw_amount=amt_r,
-                    unit_price=uprice,
+                    raw_amount=amt_d,
+                    unit_price=uprice_d,
                     quantity=qty,
                     occurred_date=admit_d + timedelta(days=min(los - 1, idx_item % max(1, los))),
                     standard_category=cat.level1_name,
@@ -317,11 +319,11 @@ def seed_drg_intelligence_foundation(db: Session, reset: bool = False) -> dict[s
                 s_status = "missing_payable"
                 missing_payable_cases += 1
             elif seq % 75 == 0:
-                payable = 0.0
+                payable = ZERO
                 s_status = "zero_payable"
                 zero_payable_cases += 1
             else:
-                payable = round(wt * rate * rng.uniform(0.96, 1.04), 2)
+                payable = to_decimal(wt * rate * rng.uniform(0.96, 1.04))
                 s_status = "settled"
 
             balance = calc_drg_balance(payable, exact_case_cost)

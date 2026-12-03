@@ -70,7 +70,7 @@ def list_quality_records(
     batch_id: Optional[int] = Query(default=None),
     severity: Optional[str] = Query(default=None),
     limit: int = Query(default=200, ge=1, le=500),
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_roles("super_admin", "dean", "ops_manager", "compliance_auditor")),
     db: Session = Depends(get_db),
 ):
     q = db.query(DataQualityRecord)
@@ -108,7 +108,7 @@ def reset_demo(
 @router.get("/templates/{template_type}")
 def download_template(
     template_type: str,
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_roles("super_admin", "dean", "ops_manager", "compliance_auditor")),
 ):
     if template_type not in ("ops", "drg", "fee"):
         raise HTTPException(status_code=400, detail="模板类型仅支持 ops / drg / fee")
@@ -165,7 +165,7 @@ async def upload_commit(
 
 @router.get("/mappings/departments")
 def list_dept_aliases(
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_roles("super_admin", "dean", "ops_manager", "compliance_auditor")),
     db: Session = Depends(get_db),
 ):
     rows = db.query(DepartmentAliasMapping).order_by(DepartmentAliasMapping.id.asc()).all()
@@ -213,7 +213,7 @@ def delete_dept_alias(
 
 @router.get("/mappings/fee-categories")
 def list_fee_mappings(
-    _user: User = Depends(get_current_user),
+    _user: User = Depends(require_roles("super_admin", "dean", "ops_manager", "compliance_auditor")),
     db: Session = Depends(get_db),
 ):
     rows = db.query(FeeCategoryMapping).order_by(FeeCategoryMapping.id.asc()).all()

@@ -1,5 +1,5 @@
-import json
 from collections import defaultdict
+from decimal import Decimal
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -9,12 +9,15 @@ from app.core.database import get_db
 from app.core.security import get_current_user, require_roles, resolve_department_scope, write_audit_log
 from app.models.tables import Department, User
 from app.modules.drg_intelligence.calculations import (
+    ZERO,
     calc_completeness_pct,
     calc_cv_pct,
     calc_drg_balance,
     calc_mean,
     calc_stdev,
     calc_surplus_ratio_pct,
+    sum_money,
+    to_decimal,
 )
 from app.modules.drg_intelligence.models import (
     DrgIntelAnalysisRule,
@@ -28,9 +31,20 @@ from app.modules.drg_intelligence.models import (
     DrgIntelIndicatorDict,
     DrgIntelSettlement,
 )
-from app.modules.drg_intelligence.seed_synthetic import seed_drg_intelligence_foundation
+from app.modules.drg_intelligence.seed_synthetic import DRG_VERSION, seed_drg_intelligence_foundation
 
 router = APIRouter(prefix="/api/v1/drg-intel/foundation", tags=["DRG Intelligence 数据基础 (Task 04.0)"])
+
+DEMO_POLICY_META = {
+    "is_demo": True,
+    "grouping_scheme": DRG_VERSION,
+    "policy_status": "DEMO_ONLY",
+    "policy_disclaimer": "该分组版本仅为模拟数据标签，不代表当前地区实际医保政策或有效支付标准。",
+}
+
+
+def _d2f(val: Optional[Decimal]) -> Optional[float]:
+    return float(val) if val is not None else None
 
 
 @router.get("/summary")
@@ -65,24 +79,45 @@ def get_foundation_summary(
         else []
     )
 
+    # Scoped metadata counts (strictly respect department isolation for dept_director or department_id filter)
+    if scoped_dept_id is not None:
+        dept_count = 1
+        scope_label = "所属科室范围" if current_user.role == "dept_director" else "指定科室范围"
+        scoped_group_ids = {
+            r[0]
+            for r in db.query(DrgIntelCaseGrouping.drg_group_id)
+            .filter(
+                DrgIntelCaseGrouping.is_current == True,  # noqa: E712
+                DrgIntelCaseGrouping.case_id.in_(case_ids),
+            )
+            .distinct()
+            .all()
+        } if case_ids else set()
+        drg_group_count = len(scoped_group_ids)
+    else:
+        dept_count = db.query(Department).count()
+        scope_label = "全院范围"
+        drg_group_count = db.query(DrgIntelGroup).count()
+
     complete_settlements = [s for s in settlements if s.settlement_status == "settled"]
     missing_payable_cnt = sum(1 for s in settlements if s.settlement_status == "missing_payable")
     zero_payable_cnt = sum(1 for s in settlements if s.settlement_status == "zero_payable")
     unclassified_items_cnt = sum(1 for i in items if i.is_unclassified)
     incomplete_quality_cnt = sum(1 for p in profiles if not p.quality_data_complete)
 
-    total_payable = round(sum(s.drg_payable for s in complete_settlements if s.drg_payable is not None), 2)
-    total_cost_settled = round(sum(s.actual_total_cost for s in complete_settlements if s.actual_total_cost is not None), 2)
+    total_payable = sum_money(s.drg_payable for s in complete_settlements if s.drg_payable is not None)
+    total_cost_settled = sum_money(s.actual_total_cost for s in complete_settlements if s.actual_total_cost is not None)
     total_balance = calc_drg_balance(total_payable, total_cost_settled) if complete_settlements else None
     surplus_pct = calc_surplus_ratio_pct(total_payable, total_cost_settled) if complete_settlements else None
 
     return {
-        "is_demo": True,
+        **DEMO_POLICY_META,
         "month_filter": month,
         "department_scope": scoped_dept_id,
+        "scope_label": scope_label,
         "counts": {
-            "departments": db.query(Department).count(),
-            "drg_groups": db.query(DrgIntelGroup).count(),
+            "departments": dept_count,
+            "drg_groups": drg_group_count,
             "cases": len(cases),
             "expense_items": len(items),
             "expense_categories": db.query(DrgIntelExpenseCategory).count(),
@@ -99,9 +134,9 @@ def get_foundation_summary(
             "data_completeness_pct": calc_completeness_pct(len(complete_settlements), len(cases)),
         },
         "economic_summary_settled_only": {
-            "drg_payable_total": total_payable,
-            "actual_total_cost": total_cost_settled,
-            "drg_balance": total_balance,
+            "drg_payable_total": _d2f(total_payable),
+            "actual_total_cost": _d2f(total_cost_settled),
+            "drg_balance": _d2f(total_balance),
             "surplus_ratio_pct": surplus_pct,
             "caliber_notice": "DRG 收支差额 = DRG 拨付金额 - 实际医疗费用，仅为当前管理分析口径，不等同于医院财务利润。",
         },
@@ -154,15 +189,16 @@ def list_expense_categories(
         if case_ids
         else []
     )
-    sum_by_cat: dict[int, float] = defaultdict(float)
+    sum_by_cat: dict[int, Decimal] = defaultdict(lambda: ZERO)
     cnt_by_cat: dict[int, int] = defaultdict(int)
     for it in items:
-        sum_by_cat[it.category_id] += it.raw_amount
+        sum_by_cat[it.category_id] = sum_by_cat[it.category_id] + to_decimal(it.raw_amount)
         cnt_by_cat[it.category_id] += 1
 
-    grand_total = round(sum(sum_by_cat.values()), 2)
+    grand_total = sum_money(sum_by_cat.values())
     return {
-        "grand_total_amount": grand_total,
+        **DEMO_POLICY_META,
+        "grand_total_amount": float(grand_total),
         "categories": [
             {
                 "code": c.code,
@@ -171,8 +207,8 @@ def list_expense_categories(
                 "is_unclassified_bucket": c.is_unclassified_bucket,
                 "rule_version": c.rule_version,
                 "item_count": cnt_by_cat[c.id],
-                "total_amount": round(sum_by_cat[c.id], 2),
-                "ratio_pct": round((sum_by_cat[c.id] / grand_total) * 100.0, 2) if grand_total > 0 else None,
+                "total_amount": float(to_decimal(sum_by_cat[c.id])),
+                "ratio_pct": float(((sum_by_cat[c.id] / grand_total) * Decimal("100")).quantize(Decimal("0.01"))) if grand_total > ZERO else None,
             }
             for c in cats
         ],
@@ -233,11 +269,12 @@ def list_drg_intel_groups(
         settled = [s for s in g_setts if s.settlement_status == "settled"]
 
         costs = [s.actual_total_cost for s in g_setts if s.actual_total_cost is not None]
-        pay_sum = round(sum(s.drg_payable for s in settled if s.drg_payable is not None), 2) if settled else None
-        cost_settled_sum = round(sum(s.actual_total_cost for s in settled if s.actual_total_cost is not None), 2) if settled else None
-        all_cost_sum = round(sum(costs), 2) if costs else None
+        pay_sum = sum_money(s.drg_payable for s in settled if s.drg_payable is not None) if settled else None
+        cost_settled_sum = sum_money(s.actual_total_cost for s in settled if s.actual_total_cost is not None) if settled else None
+        all_cost_sum = sum_money(costs) if costs else None
 
         result.append({
+            **DEMO_POLICY_META,
             "drg_group_id": g.id,
             "drg_code": g.drg_code,
             "drg_name": g.drg_name,
@@ -248,14 +285,14 @@ def list_drg_intel_groups(
             "base_weight": g.base_weight,
             "case_count": len(g_cases),
             "settled_case_count": len(settled),
-            "drg_payable_total": pay_sum,
-            "actual_total_cost": all_cost_sum,
-            "drg_balance": calc_drg_balance(pay_sum, cost_settled_sum),
+            "drg_payable_total": _d2f(pay_sum),
+            "actual_total_cost": _d2f(all_cost_sum),
+            "drg_balance": _d2f(calc_drg_balance(pay_sum, cost_settled_sum)),
             "surplus_ratio_pct": calc_surplus_ratio_pct(pay_sum, cost_settled_sum),
-            "avg_case_cost": calc_mean(costs),
-            "cost_stdev": calc_stdev(costs),
+            "avg_case_cost": _d2f(calc_mean(costs)),
+            "cost_stdev": _d2f(calc_stdev(costs)),
             "cost_cv_pct": calc_cv_pct(costs),
-            "avg_los": calc_mean([float(c.los_days) for c in g_cases]),
+            "avg_los": _d2f(calc_mean([Decimal(c.los_days) for c in g_cases])),
             "data_completeness_pct": calc_completeness_pct(len(settled), len(g_cases)),
         })
     return result
@@ -286,6 +323,7 @@ def get_drg_intel_case(
     items = db.query(DrgIntelExpenseItem).filter(DrgIntelExpenseItem.case_id == case.id).order_by(DrgIntelExpenseItem.id.asc()).all()
 
     return {
+        **DEMO_POLICY_META,
         "case": {
             "case_uid": case.case_uid,
             "case_no": case.case_no,
@@ -312,9 +350,9 @@ def get_drg_intel_case(
             "rule_version": grouping.rule_version if grouping else None,
         },
         "settlement": {
-            "drg_payable": settlement.drg_payable if settlement else None,
-            "actual_total_cost": settlement.actual_total_cost if settlement else None,
-            "drg_balance": settlement.drg_balance if settlement else None,
+            "drg_payable": _d2f(settlement.drg_payable) if settlement else None,
+            "actual_total_cost": _d2f(settlement.actual_total_cost) if settlement else None,
+            "drg_balance": _d2f(settlement.drg_balance) if settlement else None,
             "surplus_ratio_pct": settlement.surplus_ratio_pct if settlement else None,
             "settlement_status": settlement.settlement_status if settlement else "missing",
             "calc_rule_version": settlement.calc_rule_version if settlement else None,
@@ -333,17 +371,17 @@ def get_drg_intel_case(
             "readmission_30d": profile.readmission_30d if profile else None,
             "mortality_flag": profile.mortality_flag if profile else None,
         },
-        "expense_items_sum": round(sum(i.raw_amount for i in items), 2),
+        "expense_items_sum": float(sum_money(i.raw_amount for i in items)),
         "expense_items": [
             {
                 "id": i.id,
                 "raw_item_name": i.raw_item_name,
                 "raw_subject": i.raw_subject,
-                "raw_amount": i.raw_amount,
+                "raw_amount": float(to_decimal(i.raw_amount)),
                 "standard_category": i.standard_category,
                 "sub_category": i.sub_category,
                 "is_unclassified": i.is_unclassified,
-                "unit_price": i.unit_price,
+                "unit_price": float(to_decimal(i.unit_price)),
                 "quantity": i.quantity,
                 "occurred_date": i.occurred_date.isoformat() if i.occurred_date else None,
                 "classification_rule_version": i.classification_rule_version,

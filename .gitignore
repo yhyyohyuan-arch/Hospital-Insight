@@ -20,6 +20,7 @@ backend/.env
 
 # Local Database & Uploaded Sensitive Data
 data/*.db
+data/*.db.bak*
 data/*.sqlite*
 data/uploads/*
 !data/uploads/.gitkeep

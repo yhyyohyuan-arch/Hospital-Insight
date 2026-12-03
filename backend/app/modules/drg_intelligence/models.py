@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import (
@@ -7,12 +8,15 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
@@ -35,7 +39,7 @@ class DrgIntelGroup(Base):
     mdc_code: Mapped[str] = mapped_column(String(16), nullable=False)
     department_id: Mapped[int] = mapped_column(Integer, ForeignKey("departments.id"), nullable=False, index=True)
     base_weight: Mapped[float] = mapped_column(Float, nullable=False)
-    benchmark_rate: Mapped[float] = mapped_column(Float, default=6650.0, nullable=False)
+    benchmark_rate: Mapped[Decimal] = mapped_column(Numeric(14, 2, asdecimal=True), default=Decimal("6650.00"), nullable=False)
     benchmark_los: Mapped[int] = mapped_column(Integer, default=7, nullable=False)
     is_surgical: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -67,8 +71,17 @@ class DrgIntelCase(Base):
 
 
 class DrgIntelCaseGrouping(Base):
-    """CaseGrouping：病例分组关系（同一病例仅允许 1 条 is_current=True 有效分组）"""
+    """CaseGrouping：病例分组关系（数据库部分唯一索引强制同一病例仅允许 1 条 is_current=True）"""
     __tablename__ = "drg_intel_case_groupings"
+    __table_args__ = (
+        Index(
+            "uq_drg_intel_case_current_group",
+            "case_id",
+            unique=True,
+            sqlite_where=text("is_current = 1"),
+            postgresql_where=text("is_current = true"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     case_id: Mapped[int] = mapped_column(Integer, ForeignKey("drg_intel_cases.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -80,17 +93,17 @@ class DrgIntelCaseGrouping(Base):
 
 
 class DrgIntelSettlement(Base):
-    """Settlement：DRG 拨付与结算记录（独立于费用明细保存）"""
+    """Settlement：DRG 拨付与结算记录（独立于费用明细保存，金额统一 Numeric(14,2)）"""
     __tablename__ = "drg_intel_settlements"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     case_id: Mapped[int] = mapped_column(Integer, ForeignKey("drg_intel_cases.id", ondelete="CASCADE"), unique=True, nullable=False, index=True)
-    drg_payable: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # 缺失时为 None，严禁置 0
-    actual_total_cost: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    drg_balance: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # DRG 拨付 - 实际医疗费用
-    surplus_ratio_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # 拨付缺失或为 0 时必须为 None（不可计算）
-    settlement_status: Mapped[str] = mapped_column(String(32), default="settled", nullable=False)  # settled | missing_payable | zero_payable | missing_cost
-    calc_rule_version: Mapped[str] = mapped_column(String(32), default="calc_v1.0", nullable=False)
+    drg_payable: Mapped[Optional[Decimal]] = mapped_column(Numeric(14, 2, asdecimal=True), nullable=True)
+    actual_total_cost: Mapped[Optional[Decimal]] = mapped_column(Numeric(14, 2, asdecimal=True), nullable=True)
+    drg_balance: Mapped[Optional[Decimal]] = mapped_column(Numeric(14, 2, asdecimal=True), nullable=True)
+    surplus_ratio_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)  # 拨付缺失或为 0 时必须为 None
+    settlement_status: Mapped[str] = mapped_column(String(32), default="settled", nullable=False)
+    calc_rule_version: Mapped[str] = mapped_column(String(32), default="calc_v1.1_decimal", nullable=False)
     source_dataset: Mapped[str] = mapped_column(String(64), nullable=False)
     data_version: Mapped[str] = mapped_column(String(32), default="v1.0", nullable=False)
 
@@ -109,7 +122,7 @@ class DrgIntelExpenseCategory(Base):
 
 
 class DrgIntelExpenseItem(Base):
-    """ExpenseItem：单笔费用明细（同时保留原始字段与标准化分类）"""
+    """ExpenseItem：单笔费用明细（金额统一 Numeric(14,2)）"""
     __tablename__ = "drg_intel_expense_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -119,8 +132,8 @@ class DrgIntelExpenseItem(Base):
     # Raw fields preserved verbatim
     raw_item_name: Mapped[str] = mapped_column(String(160), nullable=False)
     raw_subject: Mapped[str] = mapped_column(String(64), nullable=False)
-    raw_amount: Mapped[float] = mapped_column(Float, nullable=False)
-    unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+    raw_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2, asdecimal=True), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(14, 2, asdecimal=True), nullable=False)
     quantity: Mapped[float] = mapped_column(Float, nullable=False)
     occurred_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
@@ -146,13 +159,12 @@ class DrgIntelClinicalProfile(Base):
     main_diag_code: Mapped[str] = mapped_column(String(32), nullable=False)
     main_diag_name: Mapped[str] = mapped_column(String(160), nullable=False)
     other_diags: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    complication_level: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)  # 无 | 一般并发症 | 严重并发症 | None(缺失)
+    complication_level: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     surgery_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     surgery_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
-    surgery_complexity: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)  # 无手术 | 常规手术 | 复杂手术 | None(缺失)
-    severity_tier: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)  # 低 | 中 | 高 | None(缺失)
+    surgery_complexity: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    severity_tier: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
-    # Medical quality & clinical safety foundation fields (Nullable: missing != 0 or normal)
     has_complication_event: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     readmission_30d: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     mortality_flag: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
@@ -199,7 +211,7 @@ class DrgIntelEvidenceRecord(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     evidence_uid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
-    entity_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # dataset | case | group
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     entity_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     source_dataset: Mapped[str] = mapped_column(String(64), nullable=False)
     source_record_id: Mapped[str] = mapped_column(String(64), nullable=False)
