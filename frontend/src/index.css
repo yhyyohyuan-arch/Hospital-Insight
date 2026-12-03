@@ -4,7 +4,55 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  background-color: #f4f7f8;
-  color: #1f2937;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background-color: #f3f7fa;
+  color: #0f2537;
+  -webkit-font-smoothing: antialiased;
+}
+
+.meditech-card {
+  border-radius: 14px !important;
+  border: 1px solid #e6eff4 !important;
+  box-shadow: 0 2px 10px rgba(15, 37, 55, 0.035) !important;
+  background: #ffffff !important;
+}
+
+.meditech-kpi-card {
+  border-radius: 14px !important;
+  border: 1px solid #e6eff4 !important;
+  box-shadow: 0 2px 10px rgba(15, 37, 55, 0.035) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.meditech-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(10, 126, 140, 0.09) !important;
+  border-color: #b5e3e8 !important;
+}
+
+.meditech-sider .ant-menu-light {
+  background: transparent !important;
+}
+
+.meditech-sider .ant-menu-light .ant-menu-item {
+  border-radius: 10px;
+  margin: 4px 10px;
+  width: calc(100% - 20px);
+  color: #3d5669;
+  font-weight: 500;
+}
+
+.meditech-sider .ant-menu-light .ant-menu-item-selected {
+  background: #e6f6f8 !important;
+  color: #0a7e8c !important;
+  font-weight: 600;
+}
+
+.meditech-sider .ant-menu-light .ant-menu-item:hover:not(.ant-menu-item-selected) {
+  background: #f2f8fa !important;
+  color: #0a7e8c !important;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

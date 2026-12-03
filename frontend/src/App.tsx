@@ -16,11 +16,7 @@ import { TcmPage } from './pages/TcmPage';
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Spin size="large" tip="正在校验登录会话..." />
-      </div>
-    );
+    return <Spin size="large" fullscreen tip="正在校验登录会话..." />;
   }
   if (!user) return <Navigate to="/login" replace />;
   return <>{children}</>;
@@ -32,9 +28,23 @@ export const App: React.FC = () => {
       locale={zhCN}
       theme={{
         token: {
-          colorPrimary: '#0d7377',
-          colorInfo: '#0d7377',
-          borderRadius: 8,
+          colorPrimary: '#0a7e8c',
+          colorInfo: '#0a7e8c',
+          colorBgLayout: '#f3f7fa',
+          colorTextBase: '#0f2537',
+          borderRadius: 10,
+          fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+        },
+        components: {
+          Card: {
+            borderRadiusLG: 14,
+            headerBg: '#ffffff',
+          },
+          Table: {
+            headerBg: '#f6fafc',
+            headerColor: '#486578',
+            borderColor: '#edf3f6',
+          },
         },
       }}
     >

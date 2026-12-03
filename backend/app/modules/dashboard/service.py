@@ -1,4 +1,5 @@
 import calendar
+from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any, Optional
 
@@ -10,6 +11,7 @@ from app.models.tables import (
     DataBatch,
     DataQualityRecord,
     Department,
+    DrgCase,
     Hospital,
     IndicatorDefinition,
 )
@@ -318,6 +320,102 @@ def build_overview_dashboard(
     unresolved_q = db.query(DataQualityRecord).filter(DataQualityRecord.is_resolved == False).count()  # noqa: E712
     latest_batch = db.query(DataBatch).order_by(DataBatch.id.desc()).first()
 
+    # Top DRG focus groups (sorted by lowest profit_loss for executive attention)
+    drg_q = db.query(DrgCase)
+    if department_id is not None:
+        drg_q = drg_q.filter(DrgCase.department_id == department_id)
+    drg_cases = drg_q.all()
+    dept_name_map = {d.id: d.name for d in db.query(Department).all()}
+    drg_by_code: dict[str, list[DrgCase]] = defaultdict(list)
+    for c in drg_cases:
+        drg_by_code[c.drg_code].append(c)
+
+    top_drg_focus = []
+    for gcode, g_cases in drg_by_code.items():
+        cnt = len(g_cases)
+        g_pay = round(sum(x.drg_payable for x in g_cases), 2)
+        g_cost = round(sum(x.total_cost for x in g_cases), 2)
+        g_pl = round(sum(x.profit_loss for x in g_cases), 2)
+        g_sr = round((g_pl / g_pay) * 100.0, 2) if g_pay else 0.0
+        top_drg_focus.append({
+            "drg_code": gcode,
+            "drg_name": g_cases[0].drg_name,
+            "departments": sorted({dept_name_map.get(x.department_id, "") for x in g_cases}),
+            "case_count": cnt,
+            "loss_case_count": sum(1 for x in g_cases if x.profit_loss < 0),
+            "avg_cost": round(g_cost / cnt, 2),
+            "avg_payable": round(g_pay / cnt, 2),
+            "profit_loss": g_pl,
+            "surplus_ratio": g_sr,
+            "case_nos": [x.case_no for x in g_cases],
+        })
+    top_drg_focus.sort(key=lambda x: x["profit_loss"])
+
+    # Synthesize Top 3 objective management focus items (strictly factual, zero AI advice)
+    top_three_focus: list[dict[str, Any]] = []
+    if is_period_suspect:
+        top_three_focus.append({
+            "rank": len(top_three_focus) + 1,
+            "category": "数据质量拦截",
+            "title": f"本期检出 {cur_agg['suspect_count']} 条数据存疑记录",
+            "highlight": "数据存疑",
+            "severity": "suspect",
+            "fact_summary": f"涉及原因：{'；'.join(cur_agg['suspect_reasons'])}。系统已暂停自动确定性判断，请先核对源报表。",
+            "verify_points": ["核对缺失日期报表", "查看数据中心质检记录"],
+            "drilldown_type": "data_center",
+            "drilldown_target": None,
+            "ai_reserved_notice": RESERVED_NOTICE,
+        })
+
+    for anom in anomalies:
+        if len(top_three_focus) >= 2:
+            break
+        if anom["severity"] == "suspect":
+            continue
+        top_three_focus.append({
+            "rank": len(top_three_focus) + 1,
+            "category": "经营指标异动",
+            "title": f"{anom['indicator_name']}触发{('异常' if anom['severity'] == 'anomaly' else '关注')}预警",
+            "highlight": f"环比 {anom['mom_pct']:+.2f}%" if anom["mom_pct"] is not None else "趋势关注",
+            "severity": anom["severity"],
+            "fact_summary": anom["fact_summary"],
+            "verify_points": anom["items_to_verify"],
+            "drilldown_type": "indicator",
+            "drilldown_target": anom["indicator_code"],
+            "ai_reserved_notice": RESERVED_NOTICE,
+        })
+
+    if top_drg_focus and len(top_three_focus) < 3:
+        worst = top_drg_focus[0]
+        top_three_focus.append({
+            "rank": len(top_three_focus) + 1,
+            "category": "DRG 重点病组",
+            "title": f"{worst['drg_code']} {worst['drg_name'][:14]}盈亏承压",
+            "highlight": f"{worst['profit_loss']:+.2f} 元",
+            "severity": "anomaly" if worst["profit_loss"] < 0 else "attention",
+            "fact_summary": f"涉及{'、'.join(worst['departments'])}，共 {worst['case_count']} 例（亏损 {worst['loss_case_count']} 例），综合结余比 {worst['surplus_ratio']:.2f}%。",
+            "verify_points": ["对比同病组离散费用项", "追溯亏损病案号费用明细"],
+            "drilldown_type": "drg_group",
+            "drilldown_target": worst["drg_code"],
+            "ai_reserved_notice": RESERVED_NOTICE,
+        })
+
+    if len(top_three_focus) < 3 and dept_breakdown:
+        sorted_depts = sorted(dept_breakdown, key=lambda x: x["net_surplus"])
+        low_d = sorted_depts[0]
+        top_three_focus.append({
+            "rank": len(top_three_focus) + 1,
+            "category": "科室收支观察",
+            "title": f"{low_d['department_name']}本期收支结余偏低",
+            "highlight": f"{low_d['net_surplus'] / 10000:.2f} 万元",
+            "severity": "attention" if low_d["net_surplus"] >= 0 else "anomaly",
+            "fact_summary": f"本期医疗收入 {low_d['medical_revenue'] / 10000:.2f} 万元，医疗支出 {low_d['medical_expense'] / 10000:.2f} 万元，耗材支出 {low_d['consumables_expense'] / 10000:.2f} 万元。",
+            "verify_points": ["下钻查看本科室 DRG 盈亏分布", "核对本科室耗材与药品占比"],
+            "drilldown_type": "department",
+            "drilldown_target": low_d["department_id"],
+            "ai_reserved_notice": RESERVED_NOTICE,
+        })
+
     return {
         "hospital_name": hosp.name if hosp else "本院",
         "hospital_level": hosp.hospital_level if hosp else "二级中医综合医院",
@@ -341,6 +439,8 @@ def build_overview_dashboard(
         "cards": cards,
         "trend": trend_points,
         "anomalies": anomalies,
+        "top_three_focus": top_three_focus,
+        "top_drg_focus": top_drg_focus[:6],
         "department_breakdown": dept_breakdown,
         "ai_reserved_notice": RESERVED_NOTICE,
     }

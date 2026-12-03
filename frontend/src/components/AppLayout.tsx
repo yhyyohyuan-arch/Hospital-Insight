@@ -13,7 +13,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { Badge, Button, Layout, Menu, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
+import { Avatar, Badge, Button, Layout, Menu, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
@@ -27,7 +27,7 @@ export const AppLayout: React.FC = () => {
   const location = useLocation();
 
   const menuItems = [
-    { key: '/', icon: <DashboardOutlined />, label: '全院经营驾驶舱' },
+    { key: '/', icon: <DashboardOutlined />, label: '院长经营驾驶舱' },
     { key: '/drg', icon: <BarChartOutlined />, label: 'DRG 运营分析' },
     { key: '/insurance-audit', icon: <AuditOutlined />, label: '医保五合理核查' },
     { key: '/tcm', icon: <MedicineBoxOutlined />, label: '中医特色与 DRG 3.0' },
@@ -35,8 +35,8 @@ export const AppLayout: React.FC = () => {
       ? [{ key: '/data-center', icon: <DatabaseOutlined />, label: '数据中心' }]
       : []),
     { type: 'divider' as const },
-    { key: '/reserved/department', icon: <TeamOutlined />, label: '科室经营分析（预留）' },
-    { key: '/reserved/pathway', icon: <BranchesOutlined />, label: '临床路径管理（预留）' },
+    { key: '/reserved/department', icon: <TeamOutlined />, label: '科室专页（预留）' },
+    { key: '/reserved/pathway', icon: <BranchesOutlined />, label: '临床路径（预留）' },
     { key: '/reserved/reports', icon: <FileTextOutlined />, label: '报告中心（预留）' },
     ...(hasPermission('settings:read') || hasPermission('users:manage')
       ? [{ key: '/system', icon: <SettingOutlined />, label: '系统管理' }]
@@ -44,80 +44,122 @@ export const AppLayout: React.FC = () => {
   ];
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
+    <Layout style={{ minHeight: '100vh', background: '#f3f7fa' }}>
       <Sider
+        className="meditech-sider"
+        theme="light"
         collapsible
         collapsed={collapsed}
         onCollapse={setCollapsed}
         breakpoint="lg"
-        width={230}
-        style={{ background: '#0b2e33' }}
+        width={236}
+        style={{
+          background: '#ffffff',
+          borderRight: '1px solid #e6eff4',
+          boxShadow: '2px 0 12px rgba(15, 37, 55, 0.025)',
+        }}
       >
         <div
           style={{
-            height: 60,
+            height: 64,
             display: 'flex',
             alignItems: 'center',
             justifyContent: collapsed ? 'center' : 'flex-start',
-            padding: collapsed ? 0 : '0 16px',
-            borderBottom: '1px solid rgba(255,255,255,0.1)',
+            padding: collapsed ? 0 : '0 18px',
+            borderBottom: '1px solid #eef4f7',
           }}
         >
-          <MedicineBoxOutlined style={{ fontSize: 22, color: '#36cfc9' }} />
+          <div
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              background: 'linear-gradient(135deg, #0a7e8c 0%, #15aabf 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: '#fff',
+              boxShadow: '0 4px 10px rgba(10, 126, 140, 0.22)',
+              flexShrink: 0,
+            }}
+          >
+            <MedicineBoxOutlined style={{ fontSize: 18 }} />
+          </div>
           {!collapsed && (
-            <div style={{ marginLeft: 10, lineHeight: 1.2 }}>
-              <div style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>Hospital Insight</div>
-              <div style={{ color: 'rgba(255,255,255,0.65)', fontSize: 11 }}>医院经营与 DRG 平台</div>
+            <div style={{ marginLeft: 11, lineHeight: 1.25 }}>
+              <div style={{ color: '#0f2537', fontWeight: 700, fontSize: 15, letterSpacing: '-0.2px' }}>
+                Hospital Insight
+              </div>
+              <div style={{ color: '#6b8294', fontSize: 11 }}>医院经营决策工作台</div>
             </div>
           )}
         </div>
+
         <Menu
-          theme="dark"
+          theme="light"
           mode="inline"
           selectedKeys={[location.pathname]}
           items={menuItems}
           onClick={({ key }) => navigate(key)}
-          style={{ background: '#0b2e33', borderRight: 0 }}
+          style={{ borderRight: 0, paddingTop: 10 }}
         />
       </Sider>
 
-      <Layout>
+      <Layout style={{ background: '#f3f7fa' }}>
         <Header
           style={{
-            background: '#fff',
-            padding: '0 20px',
+            background: 'rgba(255, 255, 255, 0.92)',
+            backdropFilter: 'blur(8px)',
+            padding: '8px 24px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            borderBottom: '1px solid #e6f0f0',
+            borderBottom: '1px solid #e6eff4',
             flexWrap: 'wrap',
             height: 'auto',
-            minHeight: 56,
-            gap: 8,
+            minHeight: 64,
+            gap: 10,
+            position: 'sticky',
+            top: 0,
+            zIndex: 10,
           }}
         >
-          <Space wrap>
-            <Text strong style={{ fontSize: 15, color: '#0d7377' }}>
-              {health?.hospital_name || '本院'} · 二级中医综合医院
-            </Text>
+          <Space wrap size="middle">
+            <Space size={8}>
+              <Text strong style={{ fontSize: 15, color: '#0f2537' }}>
+                {health?.hospital_name || '本院'}
+              </Text>
+              <Tag color="cyan" style={{ borderRadius: 20, margin: 0, border: 'none', background: '#e6f6f8', color: '#0a7e8c' }}>
+                二级中医综合医院
+              </Tag>
+            </Space>
             <Tooltip
               title={
                 healthError
                   ? '无法连接后端服务'
-                  : `后端 v${health?.version} | 数据库: ${health?.database_dialect} | AI建议: 未启用(待接入TraceLens)`
+                  : `后端 v${health?.version} | 数据库: ${health?.database_dialect} | AI建议: 预留(待接入TraceLens)`
               }
             >
-              <Tag icon={<CloudServerOutlined />} color={healthError ? 'error' : 'cyan'}>
+              <Tag
+                icon={<CloudServerOutlined />}
+                style={{
+                  borderRadius: 20,
+                  margin: 0,
+                  background: healthError ? '#fff1f0' : '#f0fdf4',
+                  color: healthError ? '#cf1322' : '#15803d',
+                  border: `1px solid ${healthError ? '#ffccc7' : '#bbf7d0'}`,
+                }}
+              >
                 <Badge status={healthError ? 'error' : 'success'} />{' '}
-                {healthError ? '后端离线' : `后端正常 (${health?.database_dialect})`}
+                {healthError ? '后端离线' : `服务在线 (${health?.database_dialect})`}
               </Tag>
             </Tooltip>
           </Space>
 
           <Space wrap size="middle">
-            <Space size={4}>
+            <Space size={6}>
               <Text type="secondary" style={{ fontSize: 12 }}>
-                汇总金额单位:
+                汇总金额:
               </Text>
               <Segmented
                 size="small"
@@ -130,20 +172,24 @@ export const AppLayout: React.FC = () => {
               />
             </Space>
 
-            <Space size={6}>
-              <UserOutlined style={{ color: '#0d7377' }} />
-              <Text strong>{user?.full_name}</Text>
-              <Tag color="geekblue">{user?.role_label}</Tag>
-              {user?.department_name && <Tag color="teal">限本科：{user.department_name}</Tag>}
+            <Space size={8}>
+              <Avatar size={28} icon={<UserOutlined />} style={{ background: '#e6f6f8', color: '#0a7e8c' }} />
+              <div style={{ lineHeight: 1.15 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#0f2537' }}>{user?.full_name}</div>
+                <div style={{ fontSize: 11, color: '#6b8294' }}>
+                  {user?.role_label}
+                  {user?.department_name ? ` · 限${user.department_name}` : ''}
+                </div>
+              </div>
             </Space>
 
-            <Button size="small" icon={<LogoutOutlined />} onClick={logout}>
+            <Button size="small" icon={<LogoutOutlined />} onClick={logout} style={{ borderRadius: 8 }}>
               退出
             </Button>
           </Space>
         </Header>
 
-        <Content style={{ margin: '16px', minHeight: 360 }}>
+        <Content style={{ margin: '18px 22px', minHeight: 360 }}>
           <Outlet />
         </Content>
       </Layout>
