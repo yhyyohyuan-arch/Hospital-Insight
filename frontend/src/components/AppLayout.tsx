@@ -28,6 +28,7 @@ export const AppLayout: React.FC = () => {
 
   const menuItems = [
     { key: '/', icon: <DashboardOutlined />, label: '院长经营驾驶舱' },
+    { key: '/departments', icon: <TeamOutlined />, label: '科室经营分析中心' },
     { key: '/drg', icon: <BarChartOutlined />, label: 'DRG 运营分析' },
     { key: '/insurance-audit', icon: <AuditOutlined />, label: '医保五合理核查' },
     { key: '/tcm', icon: <MedicineBoxOutlined />, label: '中医特色与 DRG 3.0' },
@@ -35,7 +36,6 @@ export const AppLayout: React.FC = () => {
       ? [{ key: '/data-center', icon: <DatabaseOutlined />, label: '数据中心' }]
       : []),
     { type: 'divider' as const },
-    { key: '/reserved/department', icon: <TeamOutlined />, label: '科室专页（预留）' },
     { key: '/reserved/pathway', icon: <BranchesOutlined />, label: '临床路径（预留）' },
     { key: '/reserved/reports', icon: <FileTextOutlined />, label: '报告中心（预留）' },
     ...(hasPermission('settings:read') || hasPermission('users:manage')

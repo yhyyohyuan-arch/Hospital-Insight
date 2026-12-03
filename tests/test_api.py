@@ -181,3 +181,33 @@ def test_reserved_integrations_contract(client: TestClient):
     assert body["ai_provider"]["enabled"] is False
     assert body["tracelens"]["enabled"] is False
     assert body["dingtalk"]["enabled"] is False
+
+
+def test_department_analytics_and_isolation(client: TestClient):
+    # Dean sees all 14 departments in panorama
+    dean_token = _login(client, "dean", "Dean@2026")
+    pano = client.get("/api/v1/departments/analytics/panorama?month=2026-11", headers=_headers(dean_token))
+    assert pano.status_code == 200
+    pbody = pano.json()
+    assert pbody["department_count"] == 14
+    w2 = next(d for d in pbody["departments"] if d["department_name"] == "外二科")
+
+    # Department detail includes 6-section report, expense decomposition, DRG groups & anomalies
+    det = client.get(f"/api/v1/departments/analytics/{w2['department_id']}/detail?month=2026-11", headers=_headers(dean_token))
+    assert det.status_code == 200
+    dbody = det.json()
+    assert dbody["department"]["name"] == "外二科"
+    assert len(dbody["report_sections"]) == 6
+    assert len(dbody["expense_decomposition"]) > 0
+    assert len(dbody["drg_groups"]) > 0
+    assert len(dbody["anomalies"]) > 0
+
+    # Dept director row-level isolation enforced on panorama & cross-department detail
+    w2_token = _login(client, "director_w2", "Dept@2026")
+    w2_pano = client.get("/api/v1/departments/analytics/panorama?month=2026-11", headers=_headers(w2_token))
+    assert w2_pano.status_code == 200
+    assert w2_pano.json()["department_count"] == 1
+    assert w2_pano.json()["departments"][0]["department_name"] == "外二科"
+
+    cross = client.get("/api/v1/departments/analytics/1/detail?month=2026-11", headers=_headers(w2_token))
+    assert cross.status_code == 403

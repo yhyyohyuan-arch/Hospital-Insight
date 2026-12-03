@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import auth, dashboard, data_center, drg, insurance_audit, system, tcm
+from app.api import auth, dashboard, data_center, department_analytics, drg, insurance_audit, system, tcm
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import tables  # noqa: F401
@@ -38,6 +38,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(dashboard.router)
+app.include_router(department_analytics.router)
 app.include_router(data_center.router)
 app.include_router(drg.router)
 app.include_router(insurance_audit.router)

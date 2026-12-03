@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataCenterPage } from './pages/DataCenterPage';
+import { DepartmentAnalyticsPage } from './pages/DepartmentAnalyticsPage';
 import { DrgPage } from './pages/DrgPage';
 import { InsuranceAuditPage } from './pages/InsuranceAuditPage';
 import { LoginPage } from './pages/LoginPage';
@@ -61,11 +62,11 @@ export const App: React.FC = () => {
               }
             >
               <Route index element={<OverviewPage />} />
+              <Route path="departments" element={<DepartmentAnalyticsPage />} />
               <Route path="drg" element={<DrgPage />} />
               <Route path="insurance-audit" element={<InsuranceAuditPage />} />
               <Route path="tcm" element={<TcmPage />} />
               <Route path="data-center" element={<DataCenterPage />} />
-              <Route path="reserved/department" element={<ReservedPage moduleKey="department" />} />
               <Route path="reserved/pathway" element={<ReservedPage moduleKey="pathway" />} />
               <Route path="reserved/reports" element={<ReservedPage moduleKey="reports" />} />
               <Route path="system" element={<SystemPage />} />
