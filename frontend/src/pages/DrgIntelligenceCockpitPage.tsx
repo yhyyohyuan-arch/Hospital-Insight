@@ -26,6 +26,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
+import { CaseComparabilityPanel } from '../components/CaseComparabilityPanel';
 import { CaseComplexityPanel } from '../components/CaseComplexityPanel';
 import { CaseStructurePanel } from '../components/CaseStructurePanel';
 import { EChartBox } from '../components/EChartBox';
@@ -681,6 +682,18 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                 label: '复杂程度特征分层 (Task 04.2.2)',
                 children: (
                   <CaseComplexityPanel
+                    month={month}
+                    departmentId={departmentId}
+                    drgVersion={drgVersion}
+                    drgCode={drgCodeFilter}
+                  />
+                ),
+              },
+              {
+                key: 'case-comparability',
+                label: '病例可比性与异质性 (Task 04.2.3)',
+                children: (
+                  <CaseComparabilityPanel
                     month={month}
                     departmentId={departmentId}
                     drgVersion={drgVersion}

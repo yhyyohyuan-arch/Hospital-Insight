@@ -38,6 +38,9 @@ from app.modules.drg_intelligence.cockpit_service import (
     build_cockpit_group_detail,
     build_cockpit_overview,
 )
+from app.modules.drg_intelligence.comparability_service import (
+    build_comparability_overview,
+)
 from app.modules.drg_intelligence.complexity_service import (
     build_complexity_overview,
 )
@@ -47,6 +50,7 @@ router = APIRouter(prefix="/api/v1/drg-intel/foundation", tags=["DRG Intelligenc
 cockpit_router = APIRouter(prefix="/api/v1/drg-intel/cockpit", tags=["DRG 运营驾驶舱 (Task 04.1)"])
 case_structure_router = APIRouter(prefix="/api/v1/drg-intel/case-structure", tags=["DRG 病例结构全景 (Task 04.2.1)"])
 complexity_router = APIRouter(prefix="/api/v1/drg-intel/complexity", tags=["DRG 病例复杂程度特征分层 (Task 04.2.2)"])
+comparability_router = APIRouter(prefix="/api/v1/drg-intel/comparability", tags=["DRG 病例可比性与异质性 (Task 04.2.3)"])
 
 DEMO_POLICY_META = {
     "is_demo": True,
@@ -498,4 +502,33 @@ def get_complexity_overview(
         drg_version=drg_version,
         drg_code=drg_code,
         complexity_tier=complexity_tier,
+    )
+
+
+@comparability_router.get("/overview")
+def get_comparability_overview(
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    department_id: Optional[int] = Query(default=None),
+    drg_version: Optional[str] = Query(default=None),
+    drg_code: Optional[str] = Query(default=None),
+    comparability_status: Optional[str] = Query(
+        default=None,
+        pattern=r"^(directly_comparable|preliminary_comparable|requires_risk_adjustment|undetermined)$",
+    ),
+    heterogeneity_level: Optional[str] = Query(
+        default=None,
+        pattern=r"^(high|medium|low|insufficient_sample)$",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scoped_dept_id = resolve_department_scope(current_user, department_id)
+    return build_comparability_overview(
+        db=db,
+        month=month,
+        department_id=scoped_dept_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+        comparability_status=comparability_status,
+        heterogeneity_level=heterogeneity_level,
     )
