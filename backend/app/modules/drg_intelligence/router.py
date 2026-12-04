@@ -44,6 +44,9 @@ from app.modules.drg_intelligence.comparability_service import (
 from app.modules.drg_intelligence.complexity_service import (
     build_complexity_overview,
 )
+from app.modules.drg_intelligence.cost_variance_service import (
+    build_cost_variance_overview,
+)
 from app.modules.drg_intelligence.seed_synthetic import DRG_VERSION, seed_drg_intelligence_foundation
 
 router = APIRouter(prefix="/api/v1/drg-intel/foundation", tags=["DRG Intelligence 数据基础 (Task 04.0)"])
@@ -51,6 +54,7 @@ cockpit_router = APIRouter(prefix="/api/v1/drg-intel/cockpit", tags=["DRG 运营
 case_structure_router = APIRouter(prefix="/api/v1/drg-intel/case-structure", tags=["DRG 病例结构全景 (Task 04.2.1)"])
 complexity_router = APIRouter(prefix="/api/v1/drg-intel/complexity", tags=["DRG 病例复杂程度特征分层 (Task 04.2.2)"])
 comparability_router = APIRouter(prefix="/api/v1/drg-intel/comparability", tags=["DRG 病例可比性与异质性 (Task 04.2.3)"])
+cost_variance_router = APIRouter(prefix="/api/v1/drg-intel/cost-variance", tags=["DRG 组内费用差异诊断 (Task 04.2.4)"])
 
 DEMO_POLICY_META = {
     "is_demo": True,
@@ -531,4 +535,25 @@ def get_comparability_overview(
         drg_code=drg_code,
         comparability_status=comparability_status,
         heterogeneity_level=heterogeneity_level,
+    )
+
+
+@cost_variance_router.get("/overview")
+def get_cost_variance_overview(
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    department_id: Optional[int] = Query(default=None),
+    drg_version: Optional[str] = Query(default=None),
+    drg_code: Optional[str] = Query(default=None),
+    only_sufficient_sample: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scoped_dept_id = resolve_department_scope(current_user, department_id)
+    return build_cost_variance_overview(
+        db=db,
+        month=month,
+        department_id=scoped_dept_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+        only_sufficient_sample=only_sufficient_sample,
     )

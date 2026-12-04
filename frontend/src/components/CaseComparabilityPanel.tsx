@@ -202,6 +202,12 @@ export const CaseComparabilityPanel: React.FC<CaseComparabilityPanelProps> = ({
 
         {/* Section B: DRG Group-level Heterogeneity Table */}
         <Card className="meditech-card" size="small" title="二、DRG 组级异质性与有效复杂程度构成（分母排除未判定病例）">
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 10 }}
+            message="统计口径说明：病例明细按照当前可比性状态筛选；DRG 组异质性按照当前月份、科室及 DRG 范围内的全部病例计算，不受病例可比性状态筛选影响。"
+          />
           <Table
             rowKey="drg_group_id"
             size="small"

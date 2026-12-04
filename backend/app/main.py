@@ -13,6 +13,7 @@ from app.modules.drg_intelligence.router import case_structure_router as drg_int
 from app.modules.drg_intelligence.router import cockpit_router as drg_intel_cockpit_router
 from app.modules.drg_intelligence.router import comparability_router as drg_intel_comparability_router
 from app.modules.drg_intelligence.router import complexity_router as drg_intel_complexity_router
+from app.modules.drg_intelligence.router import cost_variance_router as drg_intel_cost_variance_router
 from app.modules.drg_intelligence.router import router as drg_intel_router
 from app.modules.drg_intelligence.seed_synthetic import seed_drg_intelligence_foundation
 
@@ -57,6 +58,7 @@ app.include_router(drg_intel_cockpit_router)
 app.include_router(drg_intel_case_structure_router)
 app.include_router(drg_intel_complexity_router)
 app.include_router(drg_intel_comparability_router)
+app.include_router(drg_intel_cost_variance_router)
 
 
 @app.get("/health", tags=["健康检查"])

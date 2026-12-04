@@ -28,6 +28,7 @@ import {
 } from 'antd';
 import { CaseComparabilityPanel } from '../components/CaseComparabilityPanel';
 import { CaseComplexityPanel } from '../components/CaseComplexityPanel';
+import { CaseCostVariancePanel } from '../components/CaseCostVariancePanel';
 import { CaseStructurePanel } from '../components/CaseStructurePanel';
 import { EChartBox } from '../components/EChartBox';
 import { useAuth } from '../context/AuthContext';
@@ -694,6 +695,18 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                 label: '病例可比性与异质性 (Task 04.2.3)',
                 children: (
                   <CaseComparabilityPanel
+                    month={month}
+                    departmentId={departmentId}
+                    drgVersion={drgVersion}
+                    drgCode={drgCodeFilter}
+                  />
+                ),
+              },
+              {
+                key: 'case-cost-variance',
+                label: '费用差异诊断 (Task 04.2.4)',
+                children: (
+                  <CaseCostVariancePanel
                     month={month}
                     departmentId={departmentId}
                     drgVersion={drgVersion}
