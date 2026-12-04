@@ -179,6 +179,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
 
   const kpis = data?.kpis || {};
   const highlights = data?.focus_highlights || {};
+  const caseDist = data?.case_outcome_distribution || {};
 
   const tierColor = (tier: string) => {
     if (tier === '优先关注') return 'red';
@@ -287,7 +288,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                 value={kpis.actual_total_cost_settled != null ? formatMoney(kpis.actual_total_cost_settled, moneyUnit, false) : '不可计算'}
               />
               <div style={{ fontSize: 11, color: '#6b8294', marginTop: 4 }}>
-                含未结算全部费用：{formatMoney(kpis.actual_total_cost_all, moneyUnit, true)}
+                全部 {formatMoney(kpis.actual_total_cost_all, moneyUnit, true)} · 不可结算 {formatMoney(kpis.actual_total_cost_unsettled, moneyUnit, true)}
               </div>
             </Card>
           </Col>
@@ -313,11 +314,30 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
           </Col>
         </Row>
 
-        {/* 3. Outcome Distribution + Monthly Trend Charts */}
+        {/* 3. Outcome Distribution (Group-Level + Case-Level) + Monthly Trend Charts */}
         <Row gutter={[16, 16]}>
           <Col xs={24} lg={9}>
-            <Card className="meditech-card" title="盈利 / 亏损 / 无法判断病组分布" size="small">
-              <EChartBox option={outcomePieOption} height={290} />
+            <Card className="meditech-card" title="盈亏分布（病组级 + 病例级双口径）" size="small">
+              <EChartBox option={outcomePieOption} height={224} />
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: '#f7fafc',
+                  border: '1px solid #e6eff4',
+                }}
+              >
+                <div style={{ fontSize: 11, color: '#6b8294', marginBottom: 6 }}>
+                  病例级盈亏分布（共 {caseDist.total ?? kpis.case_count ?? 0} 例，缺/零拨付计为无法判断）：
+                </div>
+                <Space wrap size={6}>
+                  <Tag color="cyan" style={{ margin: 0 }}>盈利 {caseDist.profitable ?? 0} 例</Tag>
+                  <Tag color="red" style={{ margin: 0 }}>亏损 {caseDist.loss ?? 0} 例</Tag>
+                  <Tag color="default" style={{ margin: 0 }}>持平 {caseDist.break_even ?? 0} 例</Tag>
+                  <Tag color="orange" style={{ margin: 0 }}>无法判断 {caseDist.undetermined ?? 0} 例</Tag>
+                </Space>
+              </div>
             </Card>
           </Col>
           <Col xs={24} lg={15}>
@@ -327,12 +347,12 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
           </Col>
         </Row>
 
-        {/* 4. 4-Angle Focus Highlights (Answering the 5 Executive Questions) */}
+        {/* 4. 5-Angle Focus Highlights (4 Business Perspectives + Independent Data Quality) */}
         <Row gutter={[14, 14]}>
           {[
-            { key: 'highest_pressure', title: '经营承压最大病组', color: '#cf1322', list: highlights.highest_pressure || [], metric: (g: any) => `${formatNum(g.drg_balance, 2)} 元` },
+            { key: 'highest_pressure', title: '经营承压最大病组', color: '#cf1322', list: highlights.highest_pressure || [], metric: (g: any) => `${formatNum(g.drg_balance_settled ?? g.drg_balance, 2)} 元` },
             { key: 'deteriorating', title: '近期持续恶化病组', color: '#d97706', list: highlights.deteriorating || [], metric: (g: any) => `环比 ${formatPct(g.recent_trend_delta_pct)}` },
-            { key: 'high_volume_pressure', title: '病例量大且承压病组', color: '#0a7e8c', list: highlights.high_volume_pressure || [], metric: (g: any) => `${g.case_count} 例 / ${formatNum(g.drg_balance, 2)}元` },
+            { key: 'high_volume_pressure', title: '病例量大且承压病组', color: '#0a7e8c', list: highlights.high_volume_pressure || [], metric: (g: any) => `${g.case_count} 例 / ${formatNum(g.drg_balance_settled ?? g.drg_balance, 2)}元` },
             { key: 'high_dispersion', title: '费用离散度高病组 (CV)', color: '#6366f1', list: highlights.high_dispersion || [], metric: (g: any) => `CV ${formatNum(g.cost_cv_pct, 2)}%` },
           ].map((block) => (
             <Col xs={24} sm={12} xl={6} key={block.key}>
@@ -350,27 +370,42 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                 {block.list.length > 0 ? (
                   <Space direction="vertical" size={8} style={{ width: '100%' }}>
                     {block.list.map((g: any) => (
-                      <div
+                      <Tooltip
                         key={g.drg_code}
-                        onClick={() => openGroupDetail(g.drg_code)}
-                        style={{
-                          padding: '8px 10px',
-                          borderRadius: 8,
-                          background: '#f7fafc',
-                          border: '1px solid #e6eff4',
-                          cursor: 'pointer',
-                        }}
+                        title={
+                          <div style={{ fontSize: 11, lineHeight: 1.5 }}>
+                            <div><strong>触发规则：</strong>{g.trigger_rule}</div>
+                            <div><strong>观察指标：</strong>{g.observed_metric} = {g.observed_value}</div>
+                            <div><strong>比较基准：</strong>{g.comparison_baseline}</div>
+                            <div><strong>样本量：</strong>{g.sample_size} 例 · <strong>来源：</strong>{g.data_source}</div>
+                            <div><strong>证据边界：</strong>{g.evidence_limitation}</div>
+                          </div>
+                        }
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <strong>{g.drg_code} · {g.department_name}</strong>
-                          <span className="tabular-nums" style={{ fontWeight: 600, fontSize: 12, color: block.color }}>
-                            {block.metric(g)}
-                          </span>
+                        <div
+                          onClick={() => openGroupDetail(g.drg_code)}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: 8,
+                            background: '#f7fafc',
+                            border: '1px solid #e6eff4',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <strong>{g.drg_code} · {g.department_name}</strong>
+                            <span className="tabular-nums" style={{ fontWeight: 600, fontSize: 12, color: block.color }}>
+                              {block.metric(g)}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11, color: '#6b8294', marginTop: 2 }}>
+                            {g.drg_name}（样本 {g.sample_size ?? g.case_count} 例 · 完整率 {formatNum(g.data_completeness_pct, 0)}%）
+                          </div>
+                          <div style={{ fontSize: 10, color: '#8c9eb0', marginTop: 2 }}>
+                            <InfoCircleOutlined /> 规则：{g.trigger_rule}
+                          </div>
                         </div>
-                        <div style={{ fontSize: 11, color: '#6b8294', marginTop: 2 }}>
-                          {g.drg_name}（完整率 {formatNum(g.data_completeness_pct, 0)}%）
-                        </div>
-                      </div>
+                      </Tooltip>
                     ))}
                   </Space>
                 ) : (
@@ -380,6 +415,57 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
             </Col>
           ))}
         </Row>
+
+        {/* 4.5 Independent Data Quality Focus Card (ISS-01) */}
+        <Card
+          className="meditech-card"
+          size="small"
+          title={
+            <Space size={6}>
+              <InfoCircleOutlined style={{ color: '#d97706' }} />
+              <span style={{ fontSize: 13 }}>数据质量重点关注（与经营压力独立分离）</span>
+              <Tag color="orange" style={{ margin: 0, fontSize: 11 }}>不将数据缺失认定为经营亏损 / 不将零拨付认定为违规</Tag>
+            </Space>
+          }
+        >
+          {(highlights.data_quality || []).length > 0 ? (
+            <Row gutter={[12, 12]}>
+              {(highlights.data_quality || []).map((g: any) => (
+                <Col xs={24} md={12} xl={8} key={`dq-${g.drg_code}`}>
+                  <div
+                    onClick={() => openGroupDetail(g.drg_code)}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      background: '#fffbf0',
+                      border: '1px solid #fde68a',
+                      cursor: 'pointer',
+                      height: '100%',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong>{g.drg_code} · {g.department_name}</strong>
+                      <Tag color={g.priority_level === '高' ? 'red' : 'orange'} style={{ margin: 0 }}>
+                        完整率 {formatNum(g.data_completeness_pct, 0)}%
+                      </Tag>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#92400e', fontWeight: 500, marginTop: 4 }}>
+                      观测值：{g.observed_value}
+                    </div>
+                    <div style={{ fontSize: 11, color: '#6b8294', marginTop: 3 }}>
+                      触发规则：{g.trigger_rule}（样本 {g.sample_size} 例）
+                    </div>
+                    <div style={{ fontSize: 11, color: '#8c9eb0', marginTop: 2 }}>
+                      证据边界：{g.evidence_limitation}
+                    </div>
+                  </div>
+                </Col>
+              ))}
+            </Row>
+          ) : (
+            <Text type="secondary" style={{ fontSize: 12 }}>当前筛选范围内无数据质量缺口病组（完整率均为 100% 且无质量无法评价病例）。</Text>
+          )}
+        </Card>
 
         {/* 5. Multi-Dimensional Ranking Table & Department × DRG Cross Table */}
         <Card className="meditech-card" size="small">
@@ -448,7 +534,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                             </Space>
                           ),
                         },
-                        { title: '病例数', dataIndex: 'case_count', align: 'right', width: 70 },
+                        { title: '病例(可结/未结)', align: 'right', width: 108, render: (_, r: any) => `${r.case_count} (${r.settled_case_count}/${r.unsettled_case_count ?? 0})` },
                         {
                           title: '亏损例比',
                           dataIndex: 'loss_case_ratio_pct',
@@ -457,10 +543,24 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                           render: (v) => (v != null ? `${formatNum(v, 2)}%` : '—'),
                         },
                         {
-                          title: 'DRG收支差额(元)',
-                          dataIndex: 'drg_balance',
+                          title: '可结算费用(元)',
+                          dataIndex: 'actual_total_cost_settled',
                           align: 'right',
-                          width: 124,
+                          width: 116,
+                          render: (v) => (v != null ? formatNum(v, 2) : '—'),
+                        },
+                        {
+                          title: '全部病例费用(元)',
+                          dataIndex: 'actual_total_cost_all',
+                          align: 'right',
+                          width: 122,
+                          render: (v) => (v != null ? formatNum(v, 2) : '—'),
+                        },
+                        {
+                          title: '可结算收支差额(元)',
+                          dataIndex: 'drg_balance_settled',
+                          align: 'right',
+                          width: 132,
                           render: (v) => (v != null ? <span className="tabular-nums" style={negativeStyle(v)}>{formatNum(v, 2)}</span> : '不可计算'),
                         },
                         {
@@ -526,12 +626,13 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                       { title: 'DRG 病组数', dataIndex: 'drg_group_count', align: 'right' },
                       { title: '亏损病组', dataIndex: 'loss_group_count', align: 'right', render: (v) => <Tag color={v > 0 ? 'red' : 'green'}>{v} 组</Tag> },
                       { title: '优先关注组', dataIndex: 'priority_group_count', align: 'right' },
-                      { title: '病例总数', dataIndex: 'case_count', align: 'right' },
-                      { title: 'DRG拨付(元)', dataIndex: 'drg_payable_total', align: 'right', render: (v) => (v != null ? formatNum(v, 2) : '—') },
-                      { title: '实际费用(元)', dataIndex: 'actual_total_cost', align: 'right', render: (v) => (v != null ? formatNum(v, 2) : '—') },
+                      { title: '病例(可结/未结)', align: 'right', render: (_, r: any) => `${r.case_count} (${r.settled_case_count}/${r.unsettled_case_count ?? 0})` },
+                      { title: '可结算拨付(元)', dataIndex: 'drg_payable_settled', align: 'right', render: (v) => (v != null ? formatNum(v, 2) : '—') },
+                      { title: '可结算费用(元)', dataIndex: 'actual_total_cost_settled', align: 'right', render: (v) => (v != null ? formatNum(v, 2) : '—') },
+                      { title: '全部病例费用(元)', dataIndex: 'actual_total_cost_all', align: 'right', render: (v) => (v != null ? formatNum(v, 2) : '—') },
                       {
-                        title: 'DRG收支差额(元)',
-                        dataIndex: 'drg_balance',
+                        title: '可结算收支差额(元)',
+                        dataIndex: 'drg_balance_settled',
                         align: 'right',
                         render: (v) => (v != null ? <span style={negativeStyle(v)}>{formatNum(v, 2)}</span> : '不可计算'),
                       },
@@ -586,11 +687,12 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                 <Descriptions.Item label="病例数 / 可结算">{groupDetail.summary.case_count} / {groupDetail.summary.settled_case_count} 例</Descriptions.Item>
                 <Descriptions.Item label="基准权重 / 均住">{groupDetail.group.base_weight} / {formatNum(groupDetail.summary.avg_los, 2)} 天</Descriptions.Item>
                 <Descriptions.Item label="数据完整率">{formatNum(groupDetail.summary.data_completeness_pct, 2)}%</Descriptions.Item>
-                <Descriptions.Item label="DRG 拨付总额">{groupDetail.summary.drg_payable_total != null ? `${formatNum(groupDetail.summary.drg_payable_total, 2)} 元` : '不可计算'}</Descriptions.Item>
-                <Descriptions.Item label="实际医疗费用">{formatNum(groupDetail.summary.actual_total_cost_all, 2)} 元</Descriptions.Item>
-                <Descriptions.Item label="DRG 收支差额">
-                  <span style={negativeStyle(groupDetail.summary.drg_balance)}>
-                    {groupDetail.summary.drg_balance != null ? `${formatNum(groupDetail.summary.drg_balance, 2)} 元` : '不可计算'}
+                <Descriptions.Item label="可结算拨付总额">{groupDetail.summary.drg_payable_settled != null ? `${formatNum(groupDetail.summary.drg_payable_settled, 2)} 元` : '不可计算'}</Descriptions.Item>
+                <Descriptions.Item label="可结算实际费用">{groupDetail.summary.actual_total_cost_settled != null ? `${formatNum(groupDetail.summary.actual_total_cost_settled, 2)} 元` : '不可计算'}</Descriptions.Item>
+                <Descriptions.Item label="全部病例费用">{formatNum(groupDetail.summary.actual_total_cost_all, 2)} 元（未结算 {formatNum(groupDetail.summary.actual_total_cost_unsettled, 2)} 元）</Descriptions.Item>
+                <Descriptions.Item label="可结算收支差额" span={3}>
+                  <span style={negativeStyle(groupDetail.summary.drg_balance_settled)}>
+                    {groupDetail.summary.drg_balance_settled != null ? `${formatNum(groupDetail.summary.drg_balance_settled, 2)} 元` : '不可计算'}
                   </span>
                 </Descriptions.Item>
               </Descriptions>

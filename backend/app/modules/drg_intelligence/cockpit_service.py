@@ -138,6 +138,16 @@ def build_cockpit_overview(
         if matched_case_ids
         else {}
     )
+    all_profiles = (
+        {
+            p.case_id: p
+            for p in db.query(DrgIntelClinicalProfile)
+            .filter(DrgIntelClinicalProfile.case_id.in_(matched_case_ids))
+            .all()
+        }
+        if matched_case_ids
+        else {}
+    )
 
     matched_cases_all_months = [c for c in all_scoped_cases if c.id in grouping_by_case]
     active_cases = [c for c in matched_cases_all_months if (not month or c.month_key == month)]
@@ -145,14 +155,48 @@ def build_cockpit_overview(
     # 1. Core Economic KPIs (Decimal exact)
     active_setts = [all_settlements[c.id] for c in active_cases if c.id in all_settlements]
     settled = [s for s in active_setts if s.settlement_status == "settled"]
+    unsettled = [s for s in active_setts if s.settlement_status != "settled"]
     missing_pay_cnt = sum(1 for s in active_setts if s.settlement_status == "missing_payable")
     zero_pay_cnt = sum(1 for s in active_setts if s.settlement_status == "zero_payable")
 
     tot_payable = sum_money(s.drg_payable for s in settled if s.drg_payable is not None) if settled else None
     tot_cost_settled = sum_money(s.actual_total_cost for s in settled if s.actual_total_cost is not None) if settled else None
     tot_cost_all = sum_money(s.actual_total_cost for s in active_setts if s.actual_total_cost is not None) if active_setts else None
+    tot_cost_unsettled = sum_money(s.actual_total_cost for s in unsettled if s.actual_total_cost is not None) if unsettled else ZERO
     tot_balance = calc_drg_balance(tot_payable, tot_cost_settled)
     tot_surplus_pct = calc_surplus_ratio_pct(tot_payable, tot_cost_settled)
+
+    # Case-level outcome distribution (ISS-03, Decimal exact)
+    case_profitable = 0
+    case_loss = 0
+    case_break_even = 0
+    case_undetermined = 0
+    for c in active_cases:
+        s = all_settlements.get(c.id)
+        if not s or s.settlement_status != "settled" or s.drg_balance is None:
+            case_undetermined += 1
+        else:
+            bal_d = to_decimal(s.drg_balance)
+            if bal_d > ZERO:
+                case_profitable += 1
+            elif bal_d < ZERO:
+                case_loss += 1
+            else:
+                case_break_even += 1
+
+    case_outcome_distribution = {
+        "profitable": case_profitable,
+        "loss": case_loss,
+        "break_even": case_break_even,
+        "undetermined": case_undetermined,
+        "total": len(active_cases),
+        "items": [
+            {"status": "盈利", "key": "profitable", "count": case_profitable},
+            {"status": "亏损", "key": "loss", "count": case_loss},
+            {"status": "持平", "key": "break_even", "count": case_break_even},
+            {"status": "无法判断", "key": "undetermined", "count": case_undetermined},
+        ],
+    }
 
     # 2. Monthly Trend (across all available months in scope)
     by_month: dict[str, list[DrgIntelCase]] = defaultdict(list)
@@ -193,11 +237,19 @@ def build_cockpit_overview(
         g_cases = cases_by_grp.get(g.id, [])
         g_setts = [all_settlements[c.id] for c in g_cases if c.id in all_settlements]
         g_settled = [s for s in g_setts if s.settlement_status == "settled"]
+        g_unsettled = [s for s in g_setts if s.settlement_status != "settled"]
+        g_missing_cnt = sum(1 for s in g_setts if s.settlement_status == "missing_payable")
+        g_zero_cnt = sum(1 for s in g_setts if s.settlement_status == "zero_payable")
+        g_uneval_cnt = sum(
+            1 for c in g_cases
+            if c.id not in all_profiles or not all_profiles[c.id].quality_data_complete or all_profiles[c.id].quality_eval_status == "无法评价"
+        )
 
         costs = [s.actual_total_cost for s in g_setts if s.actual_total_cost is not None]
         g_pay = sum_money(s.drg_payable for s in g_settled if s.drg_payable is not None) if g_settled else None
         g_cost_settled = sum_money(s.actual_total_cost for s in g_settled if s.actual_total_cost is not None) if g_settled else None
         g_cost_all = sum_money(costs) if costs else None
+        g_cost_unsettled = sum_money(s.actual_total_cost for s in g_unsettled if s.actual_total_cost is not None) if g_unsettled else ZERO
         g_bal = calc_drg_balance(g_pay, g_cost_settled)
         g_sr = calc_surplus_ratio_pct(g_pay, g_cost_settled)
 
@@ -255,11 +307,19 @@ def build_cockpit_overview(
             "is_surgical": g.is_surgical,
             "case_count": len(g_cases),
             "settled_case_count": len(g_settled),
+            "unsettled_case_count": len(g_unsettled),
+            "missing_payable_count": g_missing_cnt,
+            "zero_payable_count": g_zero_cnt,
+            "unevaluable_quality_count": g_uneval_cnt,
             "loss_case_count": loss_cnt,
             "loss_case_ratio_pct": loss_ratio,
             "drg_payable_total": _d2f(g_pay),
-            "actual_total_cost": _d2f(g_cost_all),
+            "drg_payable_settled": _d2f(g_pay),
+            "actual_total_cost_all": _d2f(g_cost_all),
+            "actual_total_cost_settled": _d2f(g_cost_settled),
+            "actual_total_cost_unsettled": _d2f(g_cost_unsettled),
             "drg_balance": _d2f(g_bal),
+            "drg_balance_settled": _d2f(g_bal),
             "surplus_ratio_pct": g_sr,
             "avg_case_cost": _d2f(calc_mean(costs)),
             "cost_stdev": _d2f(calc_stdev(costs)),
@@ -297,9 +357,12 @@ def build_cockpit_overview(
         d_cases = [c for c in active_cases if c.department_id == did]
         d_setts = [all_settlements[c.id] for c in d_cases if c.id in all_settlements]
         d_settled = [s for s in d_setts if s.settlement_status == "settled"]
+        d_unsettled = [s for s in d_setts if s.settlement_status != "settled"]
         d_pay = sum_money(s.drg_payable for s in d_settled if s.drg_payable is not None) if d_settled else None
-        d_cost = sum_money(s.actual_total_cost for s in d_settled if s.actual_total_cost is not None) if d_settled else None
-        d_bal = calc_drg_balance(d_pay, d_cost)
+        d_cost_settled = sum_money(s.actual_total_cost for s in d_settled if s.actual_total_cost is not None) if d_settled else None
+        d_cost_all = sum_money(s.actual_total_cost for s in d_setts if s.actual_total_cost is not None) if d_setts else None
+        d_cost_unsettled = sum_money(s.actual_total_cost for s in d_unsettled if s.actual_total_cost is not None) if d_unsettled else ZERO
+        d_bal = calc_drg_balance(d_pay, d_cost_settled)
         dept_cross.append({
             "department_id": did,
             "department_name": dept_map[did].name if did in dept_map else "",
@@ -308,36 +371,176 @@ def build_cockpit_overview(
             "priority_group_count": sum(1 for x in gr_list if x["priority_tier"] == "优先关注"),
             "case_count": len(d_cases),
             "settled_case_count": len(d_settled),
+            "unsettled_case_count": len(d_unsettled),
             "drg_payable_total": _d2f(d_pay),
-            "actual_total_cost": _d2f(d_cost),
+            "drg_payable_settled": _d2f(d_pay),
+            "actual_total_cost_all": _d2f(d_cost_all),
+            "actual_total_cost_settled": _d2f(d_cost_settled),
+            "actual_total_cost_unsettled": _d2f(d_cost_unsettled),
             "drg_balance": _d2f(d_bal),
-            "surplus_ratio_pct": calc_surplus_ratio_pct(d_pay, d_cost),
+            "drg_balance_settled": _d2f(d_bal),
+            "surplus_ratio_pct": calc_surplus_ratio_pct(d_pay, d_cost_settled),
             "data_completeness_pct": calc_completeness_pct(len(d_settled), len(d_cases)),
         })
-    dept_cross.sort(key=lambda x: (x["drg_balance"] is None, x["drg_balance"] if x["drg_balance"] is not None else 0.0))
+    dept_cross.sort(key=lambda x: (x["drg_balance_settled"] is None, x["drg_balance_settled"] if x["drg_balance_settled"] is not None else 0.0))
 
-    # 5. Executive Focus Lists (only reliable sample & completeness groups)
+    # 5. Executive Focus Lists (5 structured perspectives including data_quality)
     reliable_groups = [
         g for g in group_ranking
         if g["case_count"] >= MIN_RELIABLE_SAMPLE and (g["data_completeness_pct"] or 0.0) >= MIN_RELIABLE_COMPLETENESS_PCT
     ]
-    focus_highlights = {
-        "highest_pressure": sorted(
-            [g for g in reliable_groups if g["drg_balance"] is not None],
-            key=lambda x: x["drg_balance"],
-        )[:3],
-        "deteriorating": sorted(
+
+    def _make_focus_item(
+        g: dict[str, Any],
+        focus_type: str,
+        trigger_rule: str,
+        observed_metric: str,
+        observed_value: Any,
+        comparison_baseline: str,
+        evidence_limitation: str,
+        priority_level: str,
+    ) -> dict[str, Any]:
+        return {
+            **g,
+            "focus_type": focus_type,
+            "drg_code": g["drg_code"],
+            "drg_name": g["drg_name"],
+            "trigger_rule": trigger_rule,
+            "observed_metric": observed_metric,
+            "observed_value": observed_value,
+            "comparison_baseline": comparison_baseline,
+            "data_source": "drg_intel_cases / drg_intel_settlements / drg_intel_clinical_profiles (CHS-DRG 2.0 DEMO_ONLY)",
+            "sample_size": g["case_count"],
+            "evidence_limitation": evidence_limitation,
+            "priority_level": priority_level,
+        }
+
+    highest_pressure_items = [
+        _make_focus_item(
+            g=g,
+            focus_type="highest_pressure",
+            trigger_rule=f"样本量 ≥ {MIN_RELIABLE_SAMPLE} 例且完整率 ≥ {MIN_RELIABLE_COMPLETENESS_PCT:.0f}%，按可结算 DRG 收支差额升序取前 3",
+            observed_metric="可结算 DRG 收支差额 (元)",
+            observed_value=g["drg_balance_settled"],
+            comparison_baseline=f"当前筛选全院可结算综合结余比 {tot_surplus_pct}%" if tot_surplus_pct is not None else "0 元收支平衡线",
+            evidence_limitation="当前仅为管理分析口径收支差额，未做临床复杂度与病例风险校正，不可直接推断为管理问题或医疗不合理。",
+            priority_level="高" if (g["drg_balance_settled"] is not None and g["drg_balance_settled"] <= -50000) else "中",
+        )
+        for g in sorted(
+            [g for g in reliable_groups if g["drg_balance_settled"] is not None],
+            key=lambda x: x["drg_balance_settled"],
+        )[:3]
+    ]
+
+    deteriorating_items = [
+        _make_focus_item(
+            g=g,
+            focus_type="deteriorating",
+            trigger_rule=f"样本量 ≥ {MIN_RELIABLE_SAMPLE} 例且完整率 ≥ {MIN_RELIABLE_COMPLETENESS_PCT:.0f}%，最近两个有结算月份结余比环比变化 < -2.0%",
+            observed_metric="近期结余比环比变化 (%)",
+            observed_value=g["recent_trend_delta_pct"],
+            comparison_baseline="环比变化阈值 -2.0%",
+            evidence_limitation="仅反映最近两期结算结余比波动，未区分季节性、单月偶发重症病例或结构变化，不可直接认定为趋势性违规。",
+            priority_level="高" if (g["recent_trend_delta_pct"] is not None and g["recent_trend_delta_pct"] <= -15.0) else "中",
+        )
+        for g in sorted(
             [g for g in reliable_groups if g["is_deteriorating"]],
             key=lambda x: x["recent_trend_delta_pct"] or 0.0,
-        )[:3],
-        "high_volume_pressure": sorted(
-            [g for g in reliable_groups if g["drg_balance"] is not None and g["drg_balance"] < 0],
-            key=lambda x: (-x["case_count"], x["drg_balance"]),
-        )[:3],
-        "high_dispersion": sorted(
+        )[:3]
+    ]
+
+    high_volume_pressure_items = [
+        _make_focus_item(
+            g=g,
+            focus_type="high_volume_pressure",
+            trigger_rule=f"样本量 ≥ {MIN_RELIABLE_SAMPLE} 例、完整率 ≥ {MIN_RELIABLE_COMPLETENESS_PCT:.0f}% 且可结算收支差额 < 0，按病例量降序、收支差额升序取前 3",
+            observed_metric="病例数 / 可结算收支差额 (元)",
+            observed_value=f"{g['case_count']} 例 / {g['drg_balance_settled']} 元",
+            comparison_baseline="收支差额 < 0 元且高病例规模",
+            evidence_limitation="病例规模大仅代表管理影响面广，不代表单病例诊疗合理性异常，需结合后续病例结构分析。",
+            priority_level="高" if g["case_count"] >= 20 else "中",
+        )
+        for g in sorted(
+            [g for g in reliable_groups if g["drg_balance_settled"] is not None and g["drg_balance_settled"] < 0],
+            key=lambda x: (-x["case_count"], x["drg_balance_settled"]),
+        )[:3]
+    ]
+
+    high_dispersion_items = [
+        _make_focus_item(
+            g=g,
+            focus_type="high_dispersion",
+            trigger_rule=f"样本量 ≥ {MIN_RELIABLE_SAMPLE} 例且完整率 ≥ {MIN_RELIABLE_COMPLETENESS_PCT:.0f}%，按病组内实际费用离散度 CV 降序取前 3",
+            observed_metric="费用变异系数 CV (%)",
+            observed_value=g["cost_cv_pct"],
+            comparison_baseline="CV 参考观察线 15.0%",
+            evidence_limitation="费用离散度高可能源于并发症差异、手术分级不同或耗材选择差异，不直接等同于过度医疗。",
+            priority_level="高" if (g["cost_cv_pct"] is not None and g["cost_cv_pct"] >= 20.0) else "中",
+        )
+        for g in sorted(
             [g for g in reliable_groups if g["cost_cv_pct"] is not None],
             key=lambda x: -(x["cost_cv_pct"] or 0.0),
-        )[:3],
+        )[:3]
+    ]
+
+    dq_candidates = [
+        g for g in group_ranking
+        if (g["data_completeness_pct"] is not None and g["data_completeness_pct"] < 100.0)
+        or g["missing_payable_count"] > 0
+        or g["zero_payable_count"] > 0
+        or g["unevaluable_quality_count"] > 0
+        or g["case_count"] < MIN_RELIABLE_SAMPLE
+    ]
+    dq_candidates.sort(
+        key=lambda x: (
+            x["data_completeness_pct"] if x["data_completeness_pct"] is not None else -1.0,
+            -(x["unsettled_case_count"] + x["unevaluable_quality_count"]),
+            x["drg_code"],
+        )
+    )
+    data_quality_items = []
+    for g in dq_candidates[:5]:
+        reasons = []
+        if g["data_completeness_pct"] is not None and g["data_completeness_pct"] < MIN_RELIABLE_COMPLETENESS_PCT:
+            reasons.append(f"完整率 {g['data_completeness_pct']}% < {MIN_RELIABLE_COMPLETENESS_PCT:.0f}%")
+        elif g["data_completeness_pct"] is not None and g["data_completeness_pct"] < 100.0:
+            reasons.append(f"完整率 {g['data_completeness_pct']}% < 100%")
+        if g["missing_payable_count"] > 0:
+            reasons.append(f"拨付缺失 {g['missing_payable_count']} 例")
+        if g["zero_payable_count"] > 0:
+            reasons.append(f"零拨付 {g['zero_payable_count']} 例")
+        if g["unevaluable_quality_count"] > 0:
+            reasons.append(f"质量无法评价 {g['unevaluable_quality_count']} 例")
+        if g["case_count"] < MIN_RELIABLE_SAMPLE:
+            reasons.append(f"样本量 {g['case_count']} 例 < {MIN_RELIABLE_SAMPLE} 例")
+
+        dq_level = (
+            "高"
+            if (
+                (g["data_completeness_pct"] is not None and g["data_completeness_pct"] < MIN_RELIABLE_COMPLETENESS_PCT)
+                or g["case_count"] < MIN_RELIABLE_SAMPLE
+            )
+            else "中"
+        )
+        data_quality_items.append(
+            _make_focus_item(
+                g=g,
+                focus_type="data_quality",
+                trigger_rule="满足任一条件：可结算完整率 < 100%、存在拨付缺失/零拨付病例、存在质量无法评价病例或样本量 < 5 例",
+                observed_metric="数据完整率 / 缺口病例构成",
+                observed_value="；".join(reasons),
+                comparison_baseline=f"理想完整率 100%（可靠分析底线 ≥ {MIN_RELIABLE_COMPLETENESS_PCT:.0f}%，样本量 ≥ {MIN_RELIABLE_SAMPLE} 例）",
+                evidence_limitation="仅提示数据完整度与可评价性缺口：拨付缺失不认定为经营亏损，零拨付不直接认定为医保违规，质量无法评价不认定为医疗质量异常，且不生成虚假经营风险分。",
+                priority_level=dq_level,
+            )
+        )
+
+    focus_highlights = {
+        "highest_pressure": highest_pressure_items,
+        "deteriorating": deteriorating_items,
+        "high_volume_pressure": high_volume_pressure_items,
+        "high_dispersion": high_dispersion_items,
+        "data_quality": data_quality_items,
     }
 
     return {
@@ -353,19 +556,24 @@ def build_cockpit_overview(
         "kpis": {
             "case_count": len(active_cases),
             "settled_case_count": len(settled),
+            "unsettled_case_count": len(unsettled),
             "missing_payable_count": missing_pay_cnt,
             "zero_payable_count": zero_pay_cnt,
             "drg_payable_total": _d2f(tot_payable),
+            "drg_payable_settled": _d2f(tot_payable),
             "actual_total_cost_settled": _d2f(tot_cost_settled),
             "actual_total_cost_all": _d2f(tot_cost_all),
+            "actual_total_cost_unsettled": _d2f(tot_cost_unsettled),
             "drg_balance": _d2f(tot_balance),
+            "drg_balance_settled": _d2f(tot_balance),
             "surplus_ratio_pct": tot_surplus_pct,
             "data_completeness_pct": calc_completeness_pct(len(settled), len(active_cases)),
-            "caliber_notice": "DRG 收支差额 = 可结算病例 DRG 拨付金额 − 实际医疗费用（管理分析口径，不等同于医院财务利润）；拨付缺失或为 0 时结余比显示不可计算。",
+            "caliber_notice": "DRG 收支差额 = 可结算病例 DRG 拨付金额 − 可结算病例实际医疗费用（管理分析口径，不等同于医院财务利润）；严禁以全部病例费用直接扣减可结算拨付；拨付缺失或为 0 时结余比显示不可计算。",
         },
         "outcome_distribution": [
             {"status": k, "count": v} for k, v in dist_counts.items()
         ],
+        "case_outcome_distribution": case_outcome_distribution,
         "monthly_trend": monthly_trend,
         "group_ranking": group_ranking,
         "department_cross": dept_cross,
@@ -441,9 +649,11 @@ def build_cockpit_group_detail(
     ]
 
     settled = [setts[c.id] for c in active_cases if c.id in setts and setts[c.id].settlement_status == "settled"]
+    unsettled = [setts[c.id] for c in active_cases if c.id in setts and setts[c.id].settlement_status != "settled"]
     costs = [setts[c.id].actual_total_cost for c in active_cases if c.id in setts and setts[c.id].actual_total_cost is not None]
     pay_sum = sum_money(s.drg_payable for s in settled if s.drg_payable is not None) if settled else None
     cost_settled_sum = sum_money(s.actual_total_cost for s in settled if s.actual_total_cost is not None) if settled else None
+    cost_unsettled_sum = sum_money(s.actual_total_cost for s in unsettled if s.actual_total_cost is not None) if unsettled else ZERO
     bal_sum = calc_drg_balance(pay_sum, cost_settled_sum)
 
     case_rows = []
@@ -489,9 +699,14 @@ def build_cockpit_group_detail(
         "summary": {
             "case_count": len(active_cases),
             "settled_case_count": len(settled),
+            "unsettled_case_count": len(unsettled),
             "drg_payable_total": _d2f(pay_sum),
+            "drg_payable_settled": _d2f(pay_sum),
             "actual_total_cost_all": float(grand_exp),
+            "actual_total_cost_settled": _d2f(cost_settled_sum),
+            "actual_total_cost_unsettled": _d2f(cost_unsettled_sum),
             "drg_balance": _d2f(bal_sum),
+            "drg_balance_settled": _d2f(bal_sum),
             "surplus_ratio_pct": calc_surplus_ratio_pct(pay_sum, cost_settled_sum),
             "avg_case_cost": _d2f(calc_mean(costs)),
             "cost_stdev": _d2f(calc_stdev(costs)),
