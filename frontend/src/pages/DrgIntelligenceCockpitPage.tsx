@@ -26,6 +26,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
+import { CaseStructurePanel } from '../components/CaseStructurePanel';
 import { EChartBox } from '../components/EChartBox';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -40,6 +41,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
   const [departmentId, setDepartmentId] = useState<number | undefined>(
     user?.role === 'dept_director' && user.department_id ? user.department_id : undefined
   );
+  const [drgVersion, setDrgVersion] = useState<string | undefined>('CHS-DRG 2.0');
   const [drgCodeFilter, setDrgCodeFilter] = useState<string | undefined>(undefined);
   const [sortBy, setSortBy] = useState<string>('priority_score');
 
@@ -64,13 +66,14 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
         params: {
           month,
           department_id: departmentId,
+          drg_version: drgVersion,
           drg_code: drgCodeFilter,
           sort_by: sortBy,
         },
       })
       .then((res) => setData(res.data))
       .finally(() => setLoading(false));
-  }, [month, departmentId, drgCodeFilter, sortBy]);
+  }, [month, departmentId, drgVersion, drgCodeFilter, sortBy]);
 
   const openGroupDetail = async (code: string) => {
     setGroupLoading(true);
@@ -230,6 +233,14 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                   setDrgCodeFilter(undefined);
                 }}
                 options={departments.map((d) => ({ label: d.name, value: d.id }))}
+              />
+              <Select
+                allowClear
+                placeholder="DRG 版本"
+                style={{ width: 136 }}
+                value={drgVersion}
+                onChange={setDrgVersion}
+                options={[{ label: 'CHS-DRG 2.0', value: 'CHS-DRG 2.0' }]}
               />
               <Select
                 allowClear
@@ -649,6 +660,18 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                         render: (v) => (v != null ? `${formatNum(v, 2)}%` : '—'),
                       },
                     ]}
+                  />
+                ),
+              },
+              {
+                key: 'case-structure',
+                label: '病例结构全景 (Task 04.2.1)',
+                children: (
+                  <CaseStructurePanel
+                    month={month}
+                    departmentId={departmentId}
+                    drgVersion={drgVersion}
+                    drgCode={drgCodeFilter}
                   />
                 ),
               },

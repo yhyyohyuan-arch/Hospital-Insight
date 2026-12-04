@@ -31,6 +31,9 @@ from app.modules.drg_intelligence.models import (
     DrgIntelIndicatorDict,
     DrgIntelSettlement,
 )
+from app.modules.drg_intelligence.case_structure_service import (
+    build_case_structure_overview,
+)
 from app.modules.drg_intelligence.cockpit_service import (
     build_cockpit_group_detail,
     build_cockpit_overview,
@@ -39,6 +42,7 @@ from app.modules.drg_intelligence.seed_synthetic import DRG_VERSION, seed_drg_in
 
 router = APIRouter(prefix="/api/v1/drg-intel/foundation", tags=["DRG Intelligence 数据基础 (Task 04.0)"])
 cockpit_router = APIRouter(prefix="/api/v1/drg-intel/cockpit", tags=["DRG 运营驾驶舱 (Task 04.1)"])
+case_structure_router = APIRouter(prefix="/api/v1/drg-intel/case-structure", tags=["DRG 病例结构全景 (Task 04.2.1)"])
 
 DEMO_POLICY_META = {
     "is_demo": True,
@@ -451,3 +455,22 @@ def get_cockpit_group_detail(
     if not detail:
         raise HTTPException(status_code=404, detail="未找到该 DRG 病组或当前角色无权查看该科室病组")
     return detail
+
+
+@case_structure_router.get("/overview")
+def get_case_structure_overview(
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    department_id: Optional[int] = Query(default=None),
+    drg_version: Optional[str] = Query(default=None),
+    drg_code: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scoped_dept_id = resolve_department_scope(current_user, department_id)
+    return build_case_structure_overview(
+        db=db,
+        month=month,
+        department_id=scoped_dept_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+    )
