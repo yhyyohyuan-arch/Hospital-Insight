@@ -86,6 +86,7 @@ def analyze_stratum_variance(
     dept_name: str,
     case_entries: list[dict[str, Any]],
     categories: list[DrgIntelExpenseCategory],
+    include_raw_decimals: bool = False,
 ) -> dict[str, Any]:
     """
     在单个 comparison_stratum_key 内执行确定性费用差异诊断（全 Decimal 精确计算）。
@@ -180,7 +181,7 @@ def analyze_stratum_variance(
                 if total_cost_diff_raw != ZERO
                 else None
             )
-            category_contributions.append({
+            cat_entry: dict[str, Any] = {
                 "category_code": cat.code,
                 "category_name": cat.level1_name,
                 "is_unclassified_bucket": cat.is_unclassified_bucket,
@@ -188,7 +189,10 @@ def analyze_stratum_variance(
                 "reference_group_avg": _d2f(r_avg),
                 "avg_diff": _d2f(diff_raw),
                 "contribution_pct": contrib_pct,
-            })
+            }
+            if include_raw_decimals:
+                cat_entry["avg_diff_raw"] = diff_raw
+            category_contributions.append(cat_entry)
         category_contributions.sort(key=lambda x: -(x["avg_diff"] or 0.0))
 
     # Three-layer structured findings (Facts / Associations / Hypotheses)
@@ -264,6 +268,14 @@ def analyze_stratum_variance(
             "reference_group_avg_cost": _d2f(ref_avg_cost_raw),
             "upper_vs_ref_cost_diff": _d2f(total_cost_diff_raw),
             "reconciliation_diff_yuan": float(reconciliation_diff),
+            **(
+                {
+                    "upper_vs_ref_cost_diff_raw": total_cost_diff_raw,
+                    "sample_cv_pct_raw": sample_cv_raw,
+                }
+                if include_raw_decimals
+                else {}
+            ),
         },
         "category_contributions": category_contributions,
         "high_cost_observation_count": len(high_cost_obs_cases),
@@ -281,6 +293,7 @@ def build_cost_variance_overview(
     drg_version: Optional[str] = None,
     drg_code: Optional[str] = None,
     only_sufficient_sample: bool = False,
+    include_raw_decimals: bool = False,
 ) -> dict[str, Any]:
     dept_map = {d.id: d for d in db.query(Department).all()}
     all_versions = sorted({r[0] for r in db.query(DrgIntelGroup.drg_version).distinct().all() if r[0]})
@@ -404,7 +417,9 @@ def build_cost_variance_overview(
 
     for skey, entries in by_stratum.items():
         g, dept_name = stratum_group_meta[skey]
-        diag = analyze_stratum_variance(skey, g, dept_name, entries, categories)
+        diag = analyze_stratum_variance(
+            skey, g, dept_name, entries, categories, include_raw_decimals=include_raw_decimals
+        )
         if diag["sample_sufficient"]:
             sufficient_strata_count += 1
         else:
