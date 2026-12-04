@@ -38,11 +38,15 @@ from app.modules.drg_intelligence.cockpit_service import (
     build_cockpit_group_detail,
     build_cockpit_overview,
 )
+from app.modules.drg_intelligence.complexity_service import (
+    build_complexity_overview,
+)
 from app.modules.drg_intelligence.seed_synthetic import DRG_VERSION, seed_drg_intelligence_foundation
 
 router = APIRouter(prefix="/api/v1/drg-intel/foundation", tags=["DRG Intelligence 数据基础 (Task 04.0)"])
 cockpit_router = APIRouter(prefix="/api/v1/drg-intel/cockpit", tags=["DRG 运营驾驶舱 (Task 04.1)"])
 case_structure_router = APIRouter(prefix="/api/v1/drg-intel/case-structure", tags=["DRG 病例结构全景 (Task 04.2.1)"])
+complexity_router = APIRouter(prefix="/api/v1/drg-intel/complexity", tags=["DRG 病例复杂程度特征分层 (Task 04.2.2)"])
 
 DEMO_POLICY_META = {
     "is_demo": True,
@@ -473,4 +477,25 @@ def get_case_structure_overview(
         department_id=scoped_dept_id,
         drg_version=drg_version,
         drg_code=drg_code,
+    )
+
+
+@complexity_router.get("/overview")
+def get_complexity_overview(
+    month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    department_id: Optional[int] = Query(default=None),
+    drg_version: Optional[str] = Query(default=None),
+    drg_code: Optional[str] = Query(default=None),
+    complexity_tier: Optional[str] = Query(default=None, pattern=r"^(high|medium|low|undetermined)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    scoped_dept_id = resolve_department_scope(current_user, department_id)
+    return build_complexity_overview(
+        db=db,
+        month=month,
+        department_id=scoped_dept_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+        complexity_tier=complexity_tier,
     )

@@ -26,6 +26,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
+import { CaseComplexityPanel } from '../components/CaseComplexityPanel';
 import { CaseStructurePanel } from '../components/CaseStructurePanel';
 import { EChartBox } from '../components/EChartBox';
 import { useAuth } from '../context/AuthContext';
@@ -668,6 +669,18 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                 label: '病例结构全景 (Task 04.2.1)',
                 children: (
                   <CaseStructurePanel
+                    month={month}
+                    departmentId={departmentId}
+                    drgVersion={drgVersion}
+                    drgCode={drgCodeFilter}
+                  />
+                ),
+              },
+              {
+                key: 'case-complexity',
+                label: '复杂程度特征分层 (Task 04.2.2)',
+                children: (
+                  <CaseComplexityPanel
                     month={month}
                     departmentId={departmentId}
                     drgVersion={drgVersion}
