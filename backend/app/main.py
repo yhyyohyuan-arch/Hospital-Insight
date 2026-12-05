@@ -8,6 +8,10 @@ from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import tables  # noqa: F401
 from app.modules.data_processing.seed_demo import seed_demo_data
+from app.modules.analysis_core.router import router as analysis_core_router
+from app.modules.executive_brief.router import router as executive_brief_router
+from app.modules.external_events.router import router as external_events_router
+from app.modules.improvement_tracking.router import router as improvement_tracking_router
 from app.modules.drg_intelligence import models as drg_intel_models  # noqa: F401
 from app.modules.drg_intelligence.router import case_structure_router as drg_intel_case_structure_router
 from app.modules.drg_intelligence.router import cockpit_router as drg_intel_cockpit_router
@@ -61,6 +65,10 @@ app.include_router(drg_intel_complexity_router)
 app.include_router(drg_intel_comparability_router)
 app.include_router(drg_intel_cost_variance_router)
 app.include_router(drg_intel_opportunity_router)
+app.include_router(analysis_core_router)
+app.include_router(executive_brief_router)
+app.include_router(external_events_router)
+app.include_router(improvement_tracking_router)
 
 
 @app.get("/health", tags=["健康检查"])

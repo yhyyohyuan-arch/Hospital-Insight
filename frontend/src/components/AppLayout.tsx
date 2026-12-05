@@ -28,9 +28,14 @@ export const AppLayout: React.FC = () => {
   const location = useLocation();
 
   const menuItems = [
-    { key: '/', icon: <DashboardOutlined />, label: '院长经营驾驶舱' },
+    { key: '/', icon: <DashboardOutlined />, label: '医院经营驾驶舱' },
+    { key: '/executive-briefs', icon: <FileTextOutlined />, label: '院长经营速报' },
+    { key: '/analysis-workspace', icon: <BarChartOutlined />, label: '智能经营分析' },
+    { key: '/drg-intelligence', icon: <RadarChartOutlined />, label: 'DRG Intelligence' },
+    { key: '/external-events', icon: <CloudServerOutlined />, label: '外部环境关联分析' },
+    { key: '/improvements', icon: <BranchesOutlined />, label: '改进追踪与效果验证' },
+    { type: 'divider' as const },
     { key: '/departments', icon: <TeamOutlined />, label: '科室经营分析中心' },
-    { key: '/drg-intelligence', icon: <RadarChartOutlined />, label: 'DRG 运营驾驶舱' },
     { key: '/drg', icon: <BarChartOutlined />, label: 'DRG 明细与六步法' },
     { key: '/insurance-audit', icon: <AuditOutlined />, label: '医保五合理核查' },
     { key: '/tcm', icon: <MedicineBoxOutlined />, label: '中医特色与 DRG 3.0' },

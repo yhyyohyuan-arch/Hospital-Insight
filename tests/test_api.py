@@ -1,16 +1,20 @@
 import io
 import json
+import shutil
 import sys
 from pathlib import Path
 
 import openpyxl
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from app.core.database import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 
 
@@ -133,44 +137,69 @@ def test_tcm_and_drg30_simulation(client: TestClient):
     assert sim.json()["summary"]["simulated_cases"] > 0
 
 
-def test_excel_template_and_alias_cleaning_upload(client: TestClient):
-    token = _login(client, "ops", "Ops@2026")
-
-    # Download all 3 templates
-    for tpl in ("ops", "drg", "fee"):
-        r = client.get(f"/api/v1/data-center/templates/{tpl}", headers=_headers(token))
-        assert r.status_code == 200
-        assert len(r.content) > 1000
-
-    # Build a small Excel with dirty alias "外二科（泌尿外科）" and commit
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.append(["统计日期", "科室", "门诊人次", "出院人数", "手术台次", "实际开放床日", "实际占用床日", "医疗收入(元)", "医疗支出(元)", "耗材支出(元)"])
-    ws.append(["2026-12-01", "外二科（泌尿外科）", 35, 5, 3, 38, 33.0, 48000.0, 41000.0, 11000.0])
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
-
-    insp = client.post(
-        "/api/v1/data-center/upload/inspect",
-        headers=_headers(token),
-        data={"import_type": "ops"},
-        files={"file": ("test_ops.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+def test_excel_template_and_alias_cleaning_upload(client: TestClient, tmp_path: Path):
+    # Isolate write-side upload test to a temporary SQLite copy so data/hospital_insight.db is never mutated
+    src_db = Path(__file__).resolve().parents[1] / "data" / "hospital_insight.db"
+    temp_db = tmp_path / "test_upload_isolated.db"
+    shutil.copy2(src_db, temp_db)
+    temp_engine = create_engine(
+        f"sqlite:///{temp_db}", connect_args={"check_same_thread": False}
     )
-    assert insp.status_code == 200
-    mapping = insp.json()["auto_mapping"]
-    assert mapping["department"] == "科室"
+    TempSession = sessionmaker(autocommit=False, autoflush=False, bind=temp_engine)
 
-    commit = client.post(
-        "/api/v1/data-center/upload/commit",
-        headers=_headers(token),
-        data={"import_type": "ops", "column_mapping_json": json.dumps(mapping, ensure_ascii=False)},
-        files={"file": ("test_ops.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-    )
-    assert commit.status_code == 200
-    cbody = commit.json()
-    assert cbody["inserted_rows"] == 1
-    assert cbody["cleaned_department_aliases"] == 1
+    def _override_get_db():
+        db = TempSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    prev_override = app.dependency_overrides.get(get_db)
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        token = _login(client, "ops", "Ops@2026")
+
+        # Download all 3 templates
+        for tpl in ("ops", "drg", "fee"):
+            r = client.get(f"/api/v1/data-center/templates/{tpl}", headers=_headers(token))
+            assert r.status_code == 200
+            assert len(r.content) > 1000
+
+        # Build a small Excel with dirty alias "外二科（泌尿外科）" and commit
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["统计日期", "科室", "门诊人次", "出院人数", "手术台次", "实际开放床日", "实际占用床日", "医疗收入(元)", "医疗支出(元)", "耗材支出(元)"])
+        ws.append(["2026-12-01", "外二科（泌尿外科）", 35, 5, 3, 38, 33.0, 48000.0, 41000.0, 11000.0])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+
+        insp = client.post(
+            "/api/v1/data-center/upload/inspect",
+            headers=_headers(token),
+            data={"import_type": "ops"},
+            files={"file": ("test_ops.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        assert insp.status_code == 200
+        mapping = insp.json()["auto_mapping"]
+        assert mapping["department"] == "科室"
+
+        commit = client.post(
+            "/api/v1/data-center/upload/commit",
+            headers=_headers(token),
+            data={"import_type": "ops", "column_mapping_json": json.dumps(mapping, ensure_ascii=False)},
+            files={"file": ("test_ops.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        )
+        assert commit.status_code == 200
+        cbody = commit.json()
+        assert cbody["inserted_rows"] == 1
+        assert cbody["cleaned_department_aliases"] == 1
+    finally:
+        if prev_override is None:
+            app.dependency_overrides.pop(get_db, None)
+        else:
+            app.dependency_overrides[get_db] = prev_override
+        temp_engine.dispose()
 
 
 def test_reserved_integrations_contract(client: TestClient):

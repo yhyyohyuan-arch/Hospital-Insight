@@ -4,11 +4,16 @@ import zhCN from 'antd/locale/zh_CN';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { BusinessCockpitPage } from './pages/BusinessCockpitPage';
 import { DataCenterPage } from './pages/DataCenterPage';
 import { DepartmentAnalyticsPage } from './pages/DepartmentAnalyticsPage';
 import { DrgIntelligenceCockpitPage } from './pages/DrgIntelligenceCockpitPage';
 import { DrgPage } from './pages/DrgPage';
+import { ExecutiveBriefPage } from './pages/ExecutiveBriefPage';
+import { ExternalEventsPage } from './pages/ExternalEventsPage';
+import { ImprovementTrackingPage } from './pages/ImprovementTrackingPage';
 import { InsuranceAuditPage } from './pages/InsuranceAuditPage';
+import { IntelligentAnalysisPage } from './pages/IntelligentAnalysisPage';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReservedPage } from './pages/ReservedPage';
@@ -62,7 +67,12 @@ export const App: React.FC = () => {
                 </ProtectedRoute>
               }
             >
-              <Route index element={<OverviewPage />} />
+              <Route index element={<BusinessCockpitPage />} />
+              <Route path="executive-briefs" element={<ExecutiveBriefPage />} />
+              <Route path="analysis-workspace" element={<IntelligentAnalysisPage />} />
+              <Route path="external-events" element={<ExternalEventsPage />} />
+              <Route path="improvements" element={<ImprovementTrackingPage />} />
+              <Route path="overview-classic" element={<OverviewPage />} />
               <Route path="departments" element={<DepartmentAnalyticsPage />} />
               <Route path="drg-intelligence" element={<DrgIntelligenceCockpitPage />} />
               <Route path="drg" element={<DrgPage />} />
