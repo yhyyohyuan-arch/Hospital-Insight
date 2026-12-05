@@ -115,7 +115,7 @@ export const ImprovementTrackingPage: React.FC = () => {
           </Text>
         </div>
         <Space>
-          <Tag color="blue">DEMO_ONLY 内存存储（零 DB Schema 变更）</Tag>
+          <Tag color="blue">DEMO_ONLY · SQLite 持久化</Tag>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
             新建改进事项
           </Button>

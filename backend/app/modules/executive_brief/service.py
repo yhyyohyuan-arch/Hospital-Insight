@@ -1,20 +1,19 @@
-"""Executive Brief Service (Stage C).
+"""Executive Brief Service (Stage C + HI 2.0 SQLite Persistence).
 
 Consumes standardized AnalysisResult objects from analysis_core without recomputing metrics.
-Separates:
-- business_status (shared brief lifecycle: draft/active/updated/resolved/expired/dismissed)
-- user_read_status (per-user read state: unread/viewed/acknowledged)
-- converted_case_id (independent link to ImprovementCase)
+Persists business_status (shared) and user_read_status (per-user) durably in SQLite
+(`hi2_brief_business_states` and `hi2_brief_user_reads`).
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.database import SessionLocal
 from app.modules.analysis_core.enums import ConfidenceLevel, DataQualityStatus
 from app.modules.analysis_core.schemas import AnalysisResult, DepartmentScopeRef
 from app.modules.analysis_core.service import generate_unified_analyses
@@ -30,20 +29,23 @@ from app.modules.executive_brief.schemas import (
     validate_business_transition,
     validate_user_read_transition,
 )
-
-# DEMO_ONLY in-memory stores (zero DB schema changes)
-_BRIEF_BUSINESS_STORE: Dict[str, BriefBusinessStatus] = {}
-_BRIEF_USER_READ_STORE: Dict[Tuple[int, str], BriefUserReadStatus] = {}
-_BRIEF_CONVERSION_STORE: Dict[str, str] = {}
+from app.modules.hi2_models import Hi2BriefBusinessState, Hi2BriefUserRead
 
 
-def reset_brief_status_store() -> None:
-    _BRIEF_BUSINESS_STORE.clear()
-    _BRIEF_USER_READ_STORE.clear()
-    _BRIEF_CONVERSION_STORE.clear()
+def reset_brief_status_store(db: Optional[Session] = None) -> None:
+    """Clear persisted brief state overrides (used in tests)."""
+    own_session = db is None
+    sess = db or SessionLocal()
+    try:
+        sess.query(Hi2BriefUserRead).delete()
+        sess.query(Hi2BriefBusinessState).delete()
+        sess.commit()
+    finally:
+        if own_session:
+            sess.close()
 
 
-def _map_analysis_to_brief(analysis: AnalysisResult, user_id: int) -> ExecutiveBrief:
+def _map_analysis_to_brief(db: Session, analysis: AnalysisResult, user_id: int) -> ExecutiveBrief:
     type_map = {
         "revenue_mom_change": (BriefType.RISK_ALERT, ImportanceLevel.HIGH),
         "expense_structure_anomaly": (BriefType.COST_ANOMALY, ImportanceLevel.HIGH),
@@ -66,9 +68,16 @@ def _map_analysis_to_brief(analysis: AnalysisResult, user_id: int) -> ExecutiveB
     )
 
     brief_id = f"brief:{analysis.analysis_id}"
-    biz_status = _BRIEF_BUSINESS_STORE.get(brief_id, BriefBusinessStatus.ACTIVE)
-    read_status = _BRIEF_USER_READ_STORE.get((user_id, brief_id), BriefUserReadStatus.UNREAD)
-    converted_case_id = _BRIEF_CONVERSION_STORE.get(brief_id)
+    biz_row = db.query(Hi2BriefBusinessState).filter(Hi2BriefBusinessState.brief_id == brief_id).first()
+    read_row = (
+        db.query(Hi2BriefUserRead)
+        .filter(Hi2BriefUserRead.user_id == user_id, Hi2BriefUserRead.brief_id == brief_id)
+        .first()
+    )
+
+    biz_status = BriefBusinessStatus(biz_row.business_status) if biz_row else BriefBusinessStatus.ACTIVE
+    read_status = BriefUserReadStatus(read_row.user_read_status) if read_row else BriefUserReadStatus.UNREAD
+    converted_case_id = biz_row.converted_case_id if biz_row else None
 
     return ExecutiveBrief(
         brief_id=brief_id,
@@ -114,7 +123,7 @@ def list_executive_briefs(
     analyses, _ = generate_unified_analyses(db=db, department_id=scoped_dept_id, month=month)
     deduped: Dict[str, ExecutiveBrief] = {}
     for ana in analyses:
-        b = _map_analysis_to_brief(ana, user_id=user_id)
+        b = _map_analysis_to_brief(db, ana, user_id=user_id)
         if not include_dismissed and b.business_status in {
             BriefBusinessStatus.DISMISSED,
             BriefBusinessStatus.EXPIRED,
@@ -157,7 +166,14 @@ def transition_business_status(
             detail=f"不允许的业务状态流转: {current_status.value} -> {target_status.value}",
         )
 
-    _BRIEF_BUSINESS_STORE[brief_id] = target_status
+    row = db.query(Hi2BriefBusinessState).filter(Hi2BriefBusinessState.brief_id == brief_id).first()
+    if row is None:
+        row = Hi2BriefBusinessState(brief_id=brief_id, business_status=target_status.value)
+        db.add(row)
+    else:
+        row.business_status = target_status.value
+        row.updated_at = datetime.now(timezone.utc)
+    db.commit()
     current_item["business_status"] = target_status.value
     return current_item
 
@@ -184,6 +200,21 @@ def update_user_read_status(
             detail=f"不允许的阅读状态流转: {current_read.value} -> {target_read_status.value}",
         )
 
-    _BRIEF_USER_READ_STORE[(user_id, brief_id)] = target_read_status
+    row = (
+        db.query(Hi2BriefUserRead)
+        .filter(Hi2BriefUserRead.user_id == user_id, Hi2BriefUserRead.brief_id == brief_id)
+        .first()
+    )
+    if row is None:
+        row = Hi2BriefUserRead(
+            user_id=user_id,
+            brief_id=brief_id,
+            user_read_status=target_read_status.value,
+        )
+        db.add(row)
+    else:
+        row.user_read_status = target_read_status.value
+        row.updated_at = datetime.now(timezone.utc)
+    db.commit()
     current_item["user_read_status"] = target_read_status.value
     return current_item

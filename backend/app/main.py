@@ -11,7 +11,12 @@ from app.modules.data_processing.seed_demo import seed_demo_data
 from app.modules.analysis_core.router import router as analysis_core_router
 from app.modules.executive_brief.router import router as executive_brief_router
 from app.modules.external_events.router import router as external_events_router
+from app.modules.forecasts.router import router as forecasts_router
+from app.modules.hi2_models import seed_hi2_foundation
 from app.modules.improvement_tracking.router import router as improvement_tracking_router
+from app.modules.knowledge.router import router as knowledge_router
+from app.modules.reports.router import router as reports_router
+from app.modules.targets.router import router as targets_router
 from app.modules.drg_intelligence import models as drg_intel_models  # noqa: F401
 from app.modules.drg_intelligence.router import case_structure_router as drg_intel_case_structure_router
 from app.modules.drg_intelligence.router import cockpit_router as drg_intel_cockpit_router
@@ -30,6 +35,7 @@ async def lifespan(_app: FastAPI):
     try:
         seed_demo_data(db, reset=False)
         seed_drg_intelligence_foundation(db, reset=False)
+        seed_hi2_foundation(db)
     finally:
         db.close()
     yield
@@ -69,6 +75,10 @@ app.include_router(analysis_core_router)
 app.include_router(executive_brief_router)
 app.include_router(external_events_router)
 app.include_router(improvement_tracking_router)
+app.include_router(targets_router)
+app.include_router(forecasts_router)
+app.include_router(knowledge_router)
+app.include_router(reports_router)
 
 
 @app.get("/health", tags=["健康检查"])

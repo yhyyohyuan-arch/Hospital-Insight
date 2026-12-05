@@ -1,4 +1,4 @@
-"""Improvement Tracking API Router (Stage F, DEMO_ONLY)."""
+"""Improvement Tracking API Router (Stage F + HI 2.0 SQLite Persistence)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
+from app.core.database import get_db
 from app.core.security import get_current_user, resolve_department_scope
 from app.models.tables import User
 from app.modules.improvement_tracking.schemas import ImprovementDirection
@@ -46,12 +48,13 @@ class AddObservationRequest(BaseModel):
 def get_improvements(
     department_id: Optional[int] = Query(default=None),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     scoped_dept_id = resolve_department_scope(current_user, department_id)
-    items = list_improvement_cases(scoped_dept_id=scoped_dept_id)
+    items = list_improvement_cases(db=db, scoped_dept_id=scoped_dept_id)
     return {
         "demo_only": True,
-        "storage_mode": "in_memory_demo_only_no_db_schema_change",
+        "storage_mode": "sqlite_persistent_hi2",
         "count": len(items),
         "items": items,
     }
@@ -61,9 +64,11 @@ def get_improvements(
 def post_improvement(
     payload: CreateImprovementRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     scoped_dept_id = resolve_department_scope(current_user, payload.department_id)
     return create_improvement_case(
+        db=db,
         title=payload.title,
         source_analysis_id=payload.source_analysis_id,
         source_brief_id=payload.source_brief_id,
@@ -84,9 +89,10 @@ def get_improvement_detail(
     case_id: str,
     department_id: Optional[int] = Query(default=None),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     scoped_dept_id = resolve_department_scope(current_user, department_id)
-    return get_improvement_case_detail(case_id=case_id, scoped_dept_id=scoped_dept_id)
+    return get_improvement_case_detail(db=db, case_id=case_id, scoped_dept_id=scoped_dept_id)
 
 
 @router.post("/{case_id}/observations")
@@ -95,9 +101,11 @@ def post_improvement_observation(
     payload: AddObservationRequest,
     department_id: Optional[int] = Query(default=None),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     scoped_dept_id = resolve_department_scope(current_user, department_id)
     return add_improvement_observation(
+        db=db,
         case_id=case_id,
         scoped_dept_id=scoped_dept_id,
         window_label=payload.window_label,

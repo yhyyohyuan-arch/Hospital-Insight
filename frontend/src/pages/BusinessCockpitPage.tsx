@@ -58,7 +58,7 @@ export const BusinessCockpitPage: React.FC = () => {
   const trendOption = {
     tooltip: { trigger: 'axis' },
     legend: { data: ['医疗收入', '医疗费用', '业务结余'], bottom: 0 },
-    grid: { left: 56, right: 24, top: 24, bottom: 38 },
+    grid: { left: 20, right: 24, top: 24, bottom: 38, containLabel: true },
     xAxis: { type: 'category', data: (data.trends || []).map((t: any) => t.month) },
     yAxis: { type: 'value' },
     series: [

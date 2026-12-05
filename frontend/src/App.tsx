@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { ConfigProvider, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
@@ -19,6 +19,11 @@ import { OverviewPage } from './pages/OverviewPage';
 import { ReservedPage } from './pages/ReservedPage';
 import { SystemPage } from './pages/SystemPage';
 import { TcmPage } from './pages/TcmPage';
+
+const TargetsBudgetPage = lazy(() => import('./pages/TargetsBudgetPage'));
+const ForecastSimulationPage = lazy(() => import('./pages/ForecastSimulationPage'));
+const KnowledgeBasePage = lazy(() => import('./pages/KnowledgeBasePage'));
+const ReportCenterPage = lazy(() => import('./pages/ReportCenterPage'));
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -72,6 +77,10 @@ export const App: React.FC = () => {
               <Route path="analysis-workspace" element={<IntelligentAnalysisPage />} />
               <Route path="external-events" element={<ExternalEventsPage />} />
               <Route path="improvements" element={<ImprovementTrackingPage />} />
+              <Route path="targets-budget" element={<Suspense fallback={<Spin />}><TargetsBudgetPage /></Suspense>} />
+              <Route path="forecasts" element={<Suspense fallback={<Spin />}><ForecastSimulationPage /></Suspense>} />
+              <Route path="knowledge" element={<Suspense fallback={<Spin />}><KnowledgeBasePage /></Suspense>} />
+              <Route path="reports" element={<Suspense fallback={<Spin />}><ReportCenterPage /></Suspense>} />
               <Route path="overview-classic" element={<OverviewPage />} />
               <Route path="departments" element={<DepartmentAnalyticsPage />} />
               <Route path="drg-intelligence" element={<DrgIntelligenceCockpitPage />} />
