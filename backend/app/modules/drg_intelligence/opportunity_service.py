@@ -1,7 +1,19 @@
+from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Optional, Sequence
 
+from sqlalchemy.orm import Session
+
+from app.models.tables import Department
 from app.modules.drg_intelligence.calculations import TWO_PLACES, ZERO, calc_completeness_pct, to_decimal
+from app.modules.drg_intelligence.complexity_service import COMPLEXITY_RULE_VERSION, classify_case_complexity
+from app.modules.drg_intelligence.models import (
+    DrgIntelCase,
+    DrgIntelCaseGrouping,
+    DrgIntelClinicalProfile,
+    DrgIntelGroup,
+    DrgIntelSettlement,
+)
 from app.modules.drg_intelligence.seed_synthetic import DRG_VERSION
 
 SCORE_RULE_VERSION = "demo_opportunity_v1.2"
@@ -558,3 +570,368 @@ def score_stratum_from_variance_result(
         department_ids=department_ids,
         department_names=department_names,
     )
+
+
+# =============================================================================
+# Task 04.2.5 Stage B: High Complexity Pressure Identification (high_complexity_pressure)
+# =============================================================================
+
+STAGE_B_RULE_VERSION = "demo_high_complexity_pressure_v1.2"
+DEMO_HIGH_COMPLEXITY_RATIO_THRESHOLD_PCT = Decimal("15")
+
+STAGE_B_POLICY_META = {
+    "is_demo": True,
+    "grouping_scheme": DRG_VERSION,
+    "policy_status": "DEMO_ONLY",
+    "threshold_pct": 15.0,
+    "threshold_is_demo_only": True,
+    "threshold_semantics": "15% 仅为 DEMO_ONLY 初始观察阈值，不是行业标准、临床标准或医保政策标准。",
+    "policy_disclaimer": (
+        "本模块仅对同 DRG 病组（drg_version + drg_code）内高复杂度病例占比（A 口径）与已结算收支差额进行描述性并列识别，"
+        "不构成因果关系推断，不得声称高复杂度导致亏损，亦不得将高费用直接认定为浪费或医疗不合理。"
+    ),
+}
+
+
+def _as_raw_decimal(val: Any, field_name: str = "amount") -> Optional[Decimal]:
+    if val is None:
+        return None
+    if isinstance(val, bool) or not isinstance(val, Decimal):
+        raise ValueError(f"{field_name} must be Decimal or None, got {type(val).__name__}={val!r}")
+    if not val.is_finite():
+        raise ValueError(f"{field_name} must be a finite Decimal, got {val!r}")
+    return val
+
+
+def _build_unique_current_grouping_map(groupings: Sequence[Any]) -> dict[int, Any]:
+    """
+    校验每个 case_id 至多只有一条 current grouping；若存在重复立即报错，禁止字典覆盖静默选择。
+    """
+    grouping_by_case: dict[int, Any] = {}
+    for gp in groupings:
+        if gp.case_id in grouping_by_case:
+            raise ValueError(f"duplicate current grouping detected for case_id={gp.case_id}")
+        grouping_by_case[gp.case_id] = gp
+    return grouping_by_case
+
+
+def identify_high_complexity_pressure_from_records(
+    records: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """
+    Task 04.2.5 Stage B 纯函数：按 (drg_version, drg_code) 聚合，识别 high_complexity_pressure 机会。
+    - 复用 Task 04.2.2 classify_case_complexity (demo_complexity_v1.1)
+    - 高复杂度比例采用 A 口径: high / (high + medium + low) * 100（纯 Decimal，不提前舍入）
+    - undetermined 单独统计，不进入比例分子或分母；全部 undetermined 时比例为 None
+    - 仅 settlement_status == "settled" 且 drg_payable/actual_total_cost 均非缺失的病例进入 settled_balance
+    - 区分 missing payable（缺失不按 0 补齐）与 zero payable（0 拨付参与余额计算）
+    - 识别条件: high_complexity_ratio_pct_raw >= Decimal("15") 且 settled_balance_raw < Decimal("0")
+    - 不修改输入记录，不引入 Stage A 评分体系
+    """
+    seen_case_ids: set[Any] = set()
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+
+    for rec in records:
+        cid = rec.get("case_id")
+        if cid is not None:
+            if cid in seen_case_ids:
+                raise ValueError(f"duplicate case_id detected in Stage B input: {cid!r}")
+            seen_case_ids.add(cid)
+        drg_ver = str(rec.get("drg_version") or "").strip()
+        drg_cd = str(rec.get("drg_code") or "").strip()
+        if not drg_ver or not drg_cd:
+            raise ValueError(f"drg_version and drg_code are required, got ({drg_ver!r}, {drg_cd!r})")
+        grouped[(drg_ver, drg_cd)].append(rec)
+
+    group_evaluations: list[dict[str, Any]] = []
+    opportunities: list[dict[str, Any]] = []
+
+    for drg_ver, drg_cd in sorted(grouped.keys()):
+        g_recs = grouped[(drg_ver, drg_cd)]
+        drg_name = next((str(r.get("drg_name")) for r in g_recs if r.get("drg_name")), "")
+
+        high_cnt = 0
+        med_cnt = 0
+        low_cnt = 0
+        undet_cnt = 0
+
+        settled_cnt = 0
+        unsettled_cnt = 0
+        missing_settlement_cnt = 0
+        unknown_settlement_status_cnt = 0
+        balance_calc_cnt = 0
+        missing_payable_cnt = 0
+        missing_cost_cnt = 0
+        zero_payable_cnt = 0
+        settled_balance_raw = ZERO
+
+        dept_ids: list[int] = []
+        dept_names: list[str] = []
+        incomplete_dept_cnt = 0
+
+        for r in g_recs:
+            tier, _, _ = classify_case_complexity(
+                complication_level=r.get("complication_level"),
+                surgery_complexity=r.get("surgery_complexity"),
+                is_surgical_group=r.get("is_surgical_group"),
+            )
+            if tier == "high":
+                high_cnt += 1
+            elif tier == "medium":
+                med_cnt += 1
+            elif tier == "low":
+                low_cnt += 1
+            else:
+                undet_cnt += 1
+
+            did = r.get("department_id")
+            dname = r.get("department_name")
+            if did is None or dname is None or (isinstance(dname, str) and not dname.strip()):
+                incomplete_dept_cnt += 1
+            else:
+                dept_ids.append(did)
+                dept_names.append(dname)
+
+            # 严格金额校验覆盖全部输入记录（避免未结算/异常状态分支隐藏非法金额类型或非有限值）
+            payable = _as_raw_decimal(r.get("drg_payable"), "drg_payable")
+            cost = _as_raw_decimal(r.get("actual_total_cost"), "actual_total_cost")
+
+            st = r.get("settlement_status")
+            if st is None:
+                missing_settlement_cnt += 1
+                continue
+            if st == "unsettled":
+                unsettled_cnt += 1
+                continue
+            if st != "settled":
+                unknown_settlement_status_cnt += 1
+                continue
+
+            settled_cnt += 1
+            if payable is None:
+                missing_payable_cnt += 1
+            elif payable == ZERO:
+                zero_payable_cnt += 1
+            if cost is None:
+                missing_cost_cnt += 1
+            if payable is None or cost is None:
+                continue
+
+            settled_balance_raw += payable - cost
+            balance_calc_cnt += 1
+
+        classified_cnt = high_cnt + med_cnt + low_cnt
+        total_cnt = classified_cnt + undet_cnt
+
+        if classified_cnt > 0:
+            ratio_raw: Optional[Decimal] = (Decimal(high_cnt) / Decimal(classified_cnt)) * Decimal("100")
+        else:
+            ratio_raw = None
+
+        final_balance_raw: Optional[Decimal] = settled_balance_raw if balance_calc_cnt > 0 else None
+
+        ratio_met = ratio_raw is not None and ratio_raw >= DEMO_HIGH_COMPLEXITY_RATIO_THRESHOLD_PCT
+        balance_met = final_balance_raw is not None and final_balance_raw < ZERO
+        is_identified = ratio_met and balance_met
+
+        dept_attr = _resolve_department_attribution(dept_ids, dept_names)
+        if incomplete_dept_cnt > 0:
+            dept_attr = {
+                "department_scope": "unknown",
+                "department_ids": [],
+                "department_names": [],
+                "department_id": None,
+                "department_name": None,
+            }
+
+        undetermined_notice = (
+            f"存在 {undet_cnt} 例未判定复杂度病例（undetermined），已按 A 口径排除出比例分母。"
+            if undet_cnt > 0
+            else "无未判定复杂度病例。"
+        )
+        ratio_str = f"{_q2(ratio_raw)}%" if ratio_raw is not None else "不可计算（全部病例为 undetermined）"
+        bal_str = f"{_q2(final_balance_raw)} 元" if final_balance_raw is not None else "无有效已结算余额"
+
+        entry: dict[str, Any] = {
+            "drg_version": drg_ver,
+            "drg_code": drg_cd,
+            "drg_name": drg_name,
+            **dept_attr,
+            "incomplete_department_case_count": incomplete_dept_cnt,
+            "total_case_count": total_cnt,
+            "classified_case_count": classified_cnt,
+            "high_complexity_case_count": high_cnt,
+            "medium_complexity_case_count": med_cnt,
+            "low_complexity_case_count": low_cnt,
+            "undetermined_case_count": undet_cnt,
+            "high_complexity_ratio_pct": _d2f(ratio_raw),
+            "high_complexity_ratio_pct_raw": ratio_raw,
+            "settled_case_count": settled_cnt,
+            "balance_calculation_case_count": balance_calc_cnt,
+            "unsettled_case_count": unsettled_cnt,
+            "missing_settlement_case_count": missing_settlement_cnt,
+            "unknown_settlement_status_case_count": unknown_settlement_status_cnt,
+            "missing_payable_case_count": missing_payable_cnt,
+            "missing_cost_case_count": missing_cost_cnt,
+            "zero_payable_case_count": zero_payable_cnt,
+            "settled_balance": _d2f(final_balance_raw),
+            "settled_balance_raw": final_balance_raw,
+            "is_identified": is_identified,
+            "opportunity_type": "high_complexity_pressure" if is_identified else None,
+            "rule_version": STAGE_B_RULE_VERSION,
+            "complexity_rule_version": COMPLEXITY_RULE_VERSION,
+            "policy": dict(STAGE_B_POLICY_META),
+            "identification_basis": {
+                "ratio_formula": "high / (high + medium + low) * 100",
+                "threshold_pct": 15.0,
+                "ratio_condition_met": ratio_met,
+                "balance_condition_met": balance_met,
+                "undetermined_notice": undetermined_notice,
+                "summary": (
+                    f"病组 {drg_ver}|{drg_cd} 共 {total_cnt} 例（已判定复杂度 {classified_cnt} 例，高复杂度 {high_cnt} 例，占比 {ratio_str}；"
+                    f"未判定 {undet_cnt} 例）；已结算 {settled_cnt} 例，实际参与余额计算 {balance_calc_cnt} 例"
+                    f"（未结算 {unsettled_cnt} 例、缺失结算记录 {missing_settlement_cnt} 例、未知状态 {unknown_settlement_status_cnt} 例、"
+                    f"缺失拨付 {missing_payable_cnt} 例、缺失费用 {missing_cost_cnt} 例、零拨付 {zero_payable_cnt} 例），"
+                    f"已结算收支差额 {bal_str}。"
+                ),
+            },
+        }
+        group_evaluations.append(entry)
+        if is_identified:
+            opportunities.append(entry)
+
+    return {
+        "rule_version": STAGE_B_RULE_VERSION,
+        "complexity_rule_version": COMPLEXITY_RULE_VERSION,
+        "policy": dict(STAGE_B_POLICY_META),
+        "total_input_cases": len(records),
+        "total_aggregated_cases": sum(g["total_case_count"] for g in group_evaluations),
+        "group_count": len(group_evaluations),
+        "identified_opportunity_count": len(opportunities),
+        "group_evaluations": group_evaluations,
+        "opportunities": opportunities,
+    }
+
+
+def identify_high_complexity_pressure(
+    db: Session,
+    month: Optional[str] = None,
+    department_id: Optional[int] = None,
+    drg_version: Optional[str] = None,
+    drg_code: Optional[str] = None,
+) -> dict[str, Any]:
+    """
+    Task 04.2.5 Stage B 只读数据库入口：加载当前有效分组病例并按 (drg_version, drg_code) 识别高复杂度压力。
+    不写入数据库，不修改原始病例。
+    """
+    dept_map = {d.id: d.name for d in db.query(Department).all()}
+
+    q_groups = db.query(DrgIntelGroup)
+    if department_id is not None:
+        q_groups = q_groups.filter(DrgIntelGroup.department_id == department_id)
+    if drg_version:
+        q_groups = q_groups.filter(DrgIntelGroup.drg_version == drg_version)
+    if drg_code:
+        q_groups = q_groups.filter(DrgIntelGroup.drg_code == drg_code)
+    groups = q_groups.all()
+    group_by_id = {g.id: g for g in groups}
+
+    q_cases = db.query(DrgIntelCase)
+    if department_id is not None:
+        q_cases = q_cases.filter(DrgIntelCase.department_id == department_id)
+    if month:
+        q_cases = q_cases.filter(DrgIntelCase.month_key == month)
+    cases = q_cases.all()
+    cids = [c.id for c in cases]
+
+    total_scoped_cases = len(cases)
+    if not cids:
+        empty_res = identify_high_complexity_pressure_from_records([])
+        empty_res.update({
+            "total_scoped_cases": 0,
+            "matched_case_count": 0,
+            "excluded_by_drg_filter_case_count": 0,
+            "unmatched_case_count": 0,
+            "unmatched_case_notice": "当前基础病例范围内无病例。",
+        })
+        return empty_res
+
+    # 先校验当前病例范围内全部 is_current=True 分组记录的唯一性（禁止被 DRG 筛选条件绕过）
+    all_current_groupings = (
+        db.query(DrgIntelCaseGrouping)
+        .filter(
+            DrgIntelCaseGrouping.is_current == True,  # noqa: E712
+            DrgIntelCaseGrouping.case_id.in_(cids),
+        )
+        .all()
+    )
+    all_current_grouping_by_case = _build_unique_current_grouping_map(all_current_groupings)
+
+    # 真正未匹配：没有任何 is_current=True 分组记录的病例
+    unmatched_case_count = sum(1 for c in cases if c.id not in all_current_grouping_by_case)
+    # 唯一性校验完成后，再按 DRG 版本/编码/科室病组范围筛选
+    matched_cases = [
+        c for c in cases
+        if c.id in all_current_grouping_by_case and all_current_grouping_by_case[c.id].drg_group_id in group_by_id
+    ]
+    excluded_by_drg_filter_case_count = total_scoped_cases - unmatched_case_count - len(matched_cases)
+    matched_cids = [c.id for c in matched_cases]
+
+    if not matched_cids:
+        empty_res = identify_high_complexity_pressure_from_records([])
+        empty_res.update({
+            "total_scoped_cases": total_scoped_cases,
+            "matched_case_count": 0,
+            "excluded_by_drg_filter_case_count": excluded_by_drg_filter_case_count,
+            "unmatched_case_count": unmatched_case_count,
+            "unmatched_case_notice": (
+                f"基础病例范围共 {total_scoped_cases} 例：匹配当前 DRG 筛选范围 0 例，"
+                f"不属于当前 DRG 筛选范围 {excluded_by_drg_filter_case_count} 例，"
+                f"真正无当前有效分组（未匹配）{unmatched_case_count} 例。"
+            ),
+        })
+        return empty_res
+
+    profiles = {
+        p.case_id: p
+        for p in db.query(DrgIntelClinicalProfile).filter(DrgIntelClinicalProfile.case_id.in_(matched_cids)).all()
+    }
+    settlements = {
+        s.case_id: s
+        for s in db.query(DrgIntelSettlement).filter(DrgIntelSettlement.case_id.in_(matched_cids)).all()
+    }
+
+    records: list[dict[str, Any]] = []
+    for c in matched_cases:
+        gp = all_current_grouping_by_case[c.id]
+        g = group_by_id[gp.drg_group_id]
+        p = profiles.get(c.id)
+        s = settlements.get(c.id)
+        records.append({
+            "case_id": c.id,
+            "drg_version": g.drg_version,
+            "drg_code": g.drg_code,
+            "drg_name": g.drg_name,
+            "is_surgical_group": g.is_surgical,
+            "complication_level": p.complication_level if p else None,
+            "surgery_complexity": p.surgery_complexity if p else None,
+            "settlement_status": s.settlement_status if s else None,
+            "drg_payable": s.drg_payable if s else None,
+            "actual_total_cost": s.actual_total_cost if s else None,
+            "department_id": c.department_id,
+            "department_name": dept_map.get(c.department_id),
+        })
+
+    result = identify_high_complexity_pressure_from_records(records)
+    result.update({
+        "total_scoped_cases": total_scoped_cases,
+        "matched_case_count": len(matched_cases),
+        "excluded_by_drg_filter_case_count": excluded_by_drg_filter_case_count,
+        "unmatched_case_count": unmatched_case_count,
+        "unmatched_case_notice": (
+            f"基础病例范围共 {total_scoped_cases} 例：匹配当前 DRG 筛选范围 {len(matched_cases)} 例，"
+            f"不属于当前 DRG 筛选范围 {excluded_by_drg_filter_case_count} 例，"
+            f"真正无当前有效分组（未匹配）{unmatched_case_count} 例。"
+        ),
+    })
+    return result
