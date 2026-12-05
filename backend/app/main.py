@@ -13,6 +13,9 @@ from app.modules.executive_brief.router import router as executive_brief_router
 from app.modules.external_events.router import router as external_events_router
 from app.modules.forecasts.router import router as forecasts_router
 from app.modules.hi2_models import seed_hi2_foundation
+from app.modules.hi3.migrate_hi3 import upgrade as upgrade_hi3
+from app.modules.hi3.router import router as hi3_router
+from app.modules.hi3.seed_hi3 import seed_hi3_foundation
 from app.modules.improvement_tracking.router import router as improvement_tracking_router
 from app.modules.knowledge.router import router as knowledge_router
 from app.modules.reports.router import router as reports_router
@@ -36,6 +39,8 @@ async def lifespan(_app: FastAPI):
         seed_demo_data(db, reset=False)
         seed_drg_intelligence_foundation(db, reset=False)
         seed_hi2_foundation(db)
+        upgrade_hi3(engine)
+        seed_hi3_foundation(db)
     finally:
         db.close()
     yield
@@ -79,6 +84,7 @@ app.include_router(targets_router)
 app.include_router(forecasts_router)
 app.include_router(knowledge_router)
 app.include_router(reports_router)
+app.include_router(hi3_router)
 
 
 @app.get("/health", tags=["健康检查"])

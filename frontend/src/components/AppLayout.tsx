@@ -32,6 +32,8 @@ export const AppLayout: React.FC = () => {
     { key: '/executive-briefs', icon: <FileTextOutlined />, label: '院长经营速报' },
     { key: '/analysis-workspace', icon: <BarChartOutlined />, label: '智能经营分析' },
     { key: '/drg-intelligence', icon: <RadarChartOutlined />, label: 'DRG Intelligence' },
+    { key: '/clinical-compliance', icon: <AuditOutlined />, label: '医疗过程合规中心' },
+    { key: '/drg-migration', icon: <BranchesOutlined />, label: 'DRG 版本迁移中心' },
     { key: '/external-events', icon: <CloudServerOutlined />, label: '外部环境关联分析' },
     { key: '/improvements', icon: <BranchesOutlined />, label: '改进追踪与效果验证' },
     { key: '/targets-budget', icon: <AuditOutlined />, label: '经营目标与预算执行' },
@@ -44,7 +46,10 @@ export const AppLayout: React.FC = () => {
     { key: '/insurance-audit', icon: <AuditOutlined />, label: '医保五合理核查' },
     { key: '/tcm', icon: <MedicineBoxOutlined />, label: '中医特色与 DRG 3.0' },
     ...(hasPermission('data_center:read')
-      ? [{ key: '/data-center', icon: <DatabaseOutlined />, label: '数据中心' }]
+      ? [
+          { key: '/data-center', icon: <DatabaseOutlined />, label: '数据中心' },
+          { key: '/quick-upload', icon: <CloudServerOutlined />, label: '数据导入' },
+        ]
       : []),
     { type: 'divider' as const },
     { key: '/reserved/pathway', icon: <BranchesOutlined />, label: '临床路径（预留）' },

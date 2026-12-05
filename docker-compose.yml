@@ -9,7 +9,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-hospital_insight}
       TZ: Asia/Shanghai
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - hospital_insight_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -18,5 +18,35 @@ services:
       timeout: 5s
       retries: 5
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: hospital-insight-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-hospital_insight}:${POSTGRES_PASSWORD:-hospital_insight_dev}@postgres:5432/${POSTGRES_DB:-hospital_insight}
+      TZ: Asia/Shanghai
+    ports:
+      - "${BACKEND_PORT:-8002}:8001"
+    volumes:
+      - hospital_insight_docs:/app/data/drg_documents
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: hospital-insight-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-5174}:80"
+
 volumes:
   hospital_insight_pgdata:
+  hospital_insight_docs:

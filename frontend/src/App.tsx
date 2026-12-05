@@ -24,6 +24,9 @@ const TargetsBudgetPage = lazy(() => import('./pages/TargetsBudgetPage'));
 const ForecastSimulationPage = lazy(() => import('./pages/ForecastSimulationPage'));
 const KnowledgeBasePage = lazy(() => import('./pages/KnowledgeBasePage'));
 const ReportCenterPage = lazy(() => import('./pages/ReportCenterPage'));
+const QuickUploadPage = lazy(() => import('./pages/QuickUploadPage'));
+const ClinicalCompliancePage = lazy(() => import('./pages/ClinicalCompliancePage'));
+const DrgMigrationPage = lazy(() => import('./pages/DrgMigrationPage'));
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -81,6 +84,9 @@ export const App: React.FC = () => {
               <Route path="forecasts" element={<Suspense fallback={<Spin />}><ForecastSimulationPage /></Suspense>} />
               <Route path="knowledge" element={<Suspense fallback={<Spin />}><KnowledgeBasePage /></Suspense>} />
               <Route path="reports" element={<Suspense fallback={<Spin />}><ReportCenterPage /></Suspense>} />
+              <Route path="quick-upload" element={<Suspense fallback={<Spin />}><QuickUploadPage /></Suspense>} />
+              <Route path="clinical-compliance" element={<Suspense fallback={<Spin />}><ClinicalCompliancePage /></Suspense>} />
+              <Route path="drg-migration" element={<Suspense fallback={<Spin />}><DrgMigrationPage /></Suspense>} />
               <Route path="overview-classic" element={<OverviewPage />} />
               <Route path="departments" element={<DepartmentAnalyticsPage />} />
               <Route path="drg-intelligence" element={<DrgIntelligenceCockpitPage />} />
