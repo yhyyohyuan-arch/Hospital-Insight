@@ -11,6 +11,7 @@ from app.modules.drg_intelligence.models import (
     DrgIntelCase,
     DrgIntelCaseGrouping,
     DrgIntelClinicalProfile,
+    DrgIntelExpenseItem,
     DrgIntelGroup,
     DrgIntelSettlement,
 )
@@ -923,6 +924,324 @@ def identify_high_complexity_pressure(
         })
 
     result = identify_high_complexity_pressure_from_records(records)
+    result.update({
+        "total_scoped_cases": total_scoped_cases,
+        "matched_case_count": len(matched_cases),
+        "excluded_by_drg_filter_case_count": excluded_by_drg_filter_case_count,
+        "unmatched_case_count": unmatched_case_count,
+        "unmatched_case_notice": (
+            f"基础病例范围共 {total_scoped_cases} 例：匹配当前 DRG 筛选范围 {len(matched_cases)} 例，"
+            f"不属于当前 DRG 筛选范围 {excluded_by_drg_filter_case_count} 例，"
+            f"真正无当前有效分组（未匹配）{unmatched_case_count} 例。"
+        ),
+    })
+    return result
+
+
+# =============================================================================
+# Task 04.2.5 Stage C: Data Quality Blocker Identification (data_quality_blocker / C1)
+# =============================================================================
+
+STAGE_C_RULE_VERSION = "demo_data_quality_blocker_v1.2"
+
+STAGE_C_REASON_CODES = (
+    "missing_required_field",
+    "invalid_enum_value",
+    "unsupported_combination",
+    "missing_payable",
+    "zero_payable",
+    "unmapped_expense",
+)
+
+STAGE_C_POLICY_META = {
+    "is_demo": True,
+    "grouping_scheme": DRG_VERSION,
+    "policy_status": "DEMO_ONLY",
+    "policy_disclaimer": (
+        "本模块仅基于模拟数据（DEMO_ONLY）识别影响分析可信度的六类数据质量阻断项（C1），"
+        "不参与机会评分与排序，不与样本不足（C2）互斥，不自动修复数据或推断缺失值，亦不构成科室/医生绩效评价。"
+    ),
+}
+
+
+def identify_data_quality_blockers_from_records(
+    records: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """
+    Task 04.2.5 Stage C 纯函数：按 (drg_version, drg_code) 聚合，识别六类数据质量阻断原因（C1）。
+    - 三类复杂度异常复用 classify_case_complexity (demo_complexity_v1.1) 的 data_anomaly_reason 前缀
+    - missing_payable / zero_payable 严格沿用 Stage B 结算资格（settled）及严格 Decimal 校验
+    - unmapped_expense 严格仅认 category_id is None（CAT_OTHER 无论 is_unclassified 真假均不计入）
+    - 病例级原因按唯一 case_id 统计；unmapped_expense 按唯一费用明细 id 统计，并额外统计涉及唯一病例数
+    - 不修改输入记录，不评分、不排名
+    """
+    seen_case_ids: set[Any] = set()
+    seen_expense_ids: set[Any] = set()
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+
+    for idx, rec in enumerate(records):
+        cid = rec.get("case_id")
+        if cid is not None:
+            if cid in seen_case_ids:
+                raise ValueError(f"duplicate case_id detected in Stage C input: {cid!r}")
+            seen_case_ids.add(cid)
+        drg_ver = str(rec.get("drg_version") or "").strip()
+        drg_cd = str(rec.get("drg_code") or "").strip()
+        if not drg_ver or not drg_cd:
+            raise ValueError(f"drg_version and drg_code are required, got ({drg_ver!r}, {drg_cd!r})")
+        grouped[(drg_ver, drg_cd)].append(rec)
+
+    groups_out: list[dict[str, Any]] = []
+    blocked_groups_out: list[dict[str, Any]] = []
+    all_affected_case_keys: set[Any] = set()
+
+    for drg_ver, drg_cd in sorted(grouped.keys()):
+        g_recs = grouped[(drg_ver, drg_cd)]
+        drg_name = next((str(r.get("drg_name")) for r in g_recs if r.get("drg_name")), "")
+
+        reason_case_sets: dict[str, set[Any]] = {
+            "missing_required_field": set(),
+            "invalid_enum_value": set(),
+            "unsupported_combination": set(),
+            "missing_payable": set(),
+            "zero_payable": set(),
+        }
+        unmapped_expense_ids: set[Any] = set()
+        unmapped_expense_case_ids: set[Any] = set()
+        group_affected_cases: set[Any] = set()
+
+        dept_ids: list[int] = []
+        dept_names: list[str] = []
+        incomplete_dept_cnt = 0
+
+        for pos, r in enumerate(g_recs):
+            case_key = r.get("case_id") if r.get("case_id") is not None else (drg_ver, drg_cd, pos)
+
+            # 1-3. 复用 Task 04.2.2 classify_case_complexity
+            _, _, anomaly_reason = classify_case_complexity(
+                complication_level=r.get("complication_level"),
+                surgery_complexity=r.get("surgery_complexity"),
+                is_surgical_group=r.get("is_surgical_group"),
+            )
+            if anomaly_reason:
+                if anomaly_reason.startswith("missing_required_field:"):
+                    reason_case_sets["missing_required_field"].add(case_key)
+                    group_affected_cases.add(case_key)
+                elif anomaly_reason.startswith("invalid_enum_value:"):
+                    reason_case_sets["invalid_enum_value"].add(case_key)
+                    group_affected_cases.add(case_key)
+                elif anomaly_reason.startswith("unsupported_combination:"):
+                    reason_case_sets["unsupported_combination"].add(case_key)
+                    group_affected_cases.add(case_key)
+
+            # 科室归属完整性收集
+            did = r.get("department_id")
+            dname = r.get("department_name")
+            if did is None or dname is None or (isinstance(dname, str) and not dname.strip()):
+                incomplete_dept_cnt += 1
+            else:
+                dept_ids.append(did)
+                dept_names.append(dname)
+
+            # 4-5. 严格金额校验覆盖全部记录；仅 settled 病例参与 missing_payable / zero_payable 识别
+            payable = _as_raw_decimal(r.get("drg_payable"), "drg_payable")
+            _as_raw_decimal(r.get("actual_total_cost"), "actual_total_cost")
+            if r.get("settlement_status") == "settled":
+                if payable is None:
+                    reason_case_sets["missing_payable"].add(case_key)
+                    group_affected_cases.add(case_key)
+                elif payable == ZERO:
+                    reason_case_sets["zero_payable"].add(case_key)
+                    group_affected_cases.add(case_key)
+
+            # 6. 未映射费用：严格仅认 category_id is None，按唯一明细行 id 计数
+            exp_items = r.get("expense_items") or []
+            for e_idx, item in enumerate(exp_items):
+                exp_id = item.get("id")
+                if exp_id is not None:
+                    if exp_id in seen_expense_ids:
+                        raise ValueError(f"duplicate expense_item id detected in Stage C input: {exp_id!r}")
+                    seen_expense_ids.add(exp_id)
+                exp_key = exp_id if exp_id is not None else (case_key, e_idx)
+                if item.get("category_id") is None:
+                    unmapped_expense_ids.add(exp_key)
+                    unmapped_expense_case_ids.add(case_key)
+                    group_affected_cases.add(case_key)
+
+        dept_attr = _resolve_department_attribution(dept_ids, dept_names)
+        if incomplete_dept_cnt > 0:
+            dept_attr = {
+                "department_scope": "unknown",
+                "department_ids": [],
+                "department_names": [],
+                "department_id": None,
+                "department_name": None,
+            }
+
+        reason_counts = {
+            "missing_required_field": len(reason_case_sets["missing_required_field"]),
+            "invalid_enum_value": len(reason_case_sets["invalid_enum_value"]),
+            "unsupported_combination": len(reason_case_sets["unsupported_combination"]),
+            "missing_payable": len(reason_case_sets["missing_payable"]),
+            "zero_payable": len(reason_case_sets["zero_payable"]),
+            "unmapped_expense": len(unmapped_expense_ids),
+        }
+        is_blocked = any(v > 0 for v in reason_counts.values())
+        all_affected_case_keys.update(group_affected_cases)
+
+        entry: dict[str, Any] = {
+            "drg_version": drg_ver,
+            "drg_code": drg_cd,
+            "drg_name": drg_name,
+            **dept_attr,
+            "incomplete_department_case_count": incomplete_dept_cnt,
+            "total_case_count": len(g_recs),
+            "is_blocked": is_blocked,
+            "blocker_type": "data_quality_blocker" if is_blocked else None,
+            "reason_counts": reason_counts,
+            "unmapped_expense_count": len(unmapped_expense_ids),
+            "unmapped_expense_case_count": len(unmapped_expense_case_ids),
+            "affected_case_count": len(group_affected_cases),
+            "rule_version": STAGE_C_RULE_VERSION,
+            "complexity_rule_version": COMPLEXITY_RULE_VERSION,
+            "policy": dict(STAGE_C_POLICY_META),
+        }
+        groups_out.append(entry)
+        if is_blocked:
+            blocked_groups_out.append(entry)
+
+    return {
+        "rule_version": STAGE_C_RULE_VERSION,
+        "complexity_rule_version": COMPLEXITY_RULE_VERSION,
+        "policy": dict(STAGE_C_POLICY_META),
+        "summary": {
+            "c1_count": len(blocked_groups_out),
+            "c1_case_count": len(all_affected_case_keys),
+            "total_groups": len(groups_out),
+            "total_input_cases": len(records),
+            "total_aggregated_cases": sum(g["total_case_count"] for g in groups_out),
+        },
+        "groups": groups_out,
+        "blocked_groups": blocked_groups_out,
+    }
+
+
+def identify_data_quality_blockers(
+    db: Session,
+    month: Optional[str] = None,
+    department_id: Optional[int] = None,
+    drg_version: Optional[str] = None,
+    drg_code: Optional[str] = None,
+) -> dict[str, Any]:
+    """
+    Task 04.2.5 Stage C 只读数据库入口：加载当前有效分组病例及费用明细，识别六类 C1 数据质量阻断项。
+    不写入数据库，不修改原始病例或费用明细。
+    """
+    dept_map = {d.id: d.name for d in db.query(Department).all()}
+
+    q_groups = db.query(DrgIntelGroup)
+    if department_id is not None:
+        q_groups = q_groups.filter(DrgIntelGroup.department_id == department_id)
+    if drg_version:
+        q_groups = q_groups.filter(DrgIntelGroup.drg_version == drg_version)
+    if drg_code:
+        q_groups = q_groups.filter(DrgIntelGroup.drg_code == drg_code)
+    groups = q_groups.all()
+    group_by_id = {g.id: g for g in groups}
+
+    q_cases = db.query(DrgIntelCase)
+    if department_id is not None:
+        q_cases = q_cases.filter(DrgIntelCase.department_id == department_id)
+    if month:
+        q_cases = q_cases.filter(DrgIntelCase.month_key == month)
+    cases = q_cases.all()
+    cids = [c.id for c in cases]
+    total_scoped_cases = len(cases)
+
+    if not cids:
+        empty_res = identify_data_quality_blockers_from_records([])
+        empty_res.update({
+            "total_scoped_cases": 0,
+            "matched_case_count": 0,
+            "excluded_by_drg_filter_case_count": 0,
+            "unmatched_case_count": 0,
+            "unmatched_case_notice": "当前基础病例范围内无病例。",
+        })
+        return empty_res
+
+    # 先检查基础病例范围内全部 is_current=True 分组唯一性，禁止被 DRG 筛选绕过
+    all_current_groupings = (
+        db.query(DrgIntelCaseGrouping)
+        .filter(
+            DrgIntelCaseGrouping.is_current == True,  # noqa: E712
+            DrgIntelCaseGrouping.case_id.in_(cids),
+        )
+        .all()
+    )
+    all_current_grouping_by_case = _build_unique_current_grouping_map(all_current_groupings)
+
+    unmatched_case_count = sum(1 for c in cases if c.id not in all_current_grouping_by_case)
+    matched_cases = [
+        c for c in cases
+        if c.id in all_current_grouping_by_case and all_current_grouping_by_case[c.id].drg_group_id in group_by_id
+    ]
+    excluded_by_drg_filter_case_count = total_scoped_cases - unmatched_case_count - len(matched_cases)
+    matched_cids = [c.id for c in matched_cases]
+
+    if not matched_cids:
+        empty_res = identify_data_quality_blockers_from_records([])
+        empty_res.update({
+            "total_scoped_cases": total_scoped_cases,
+            "matched_case_count": 0,
+            "excluded_by_drg_filter_case_count": excluded_by_drg_filter_case_count,
+            "unmatched_case_count": unmatched_case_count,
+            "unmatched_case_notice": (
+                f"基础病例范围共 {total_scoped_cases} 例：匹配当前 DRG 筛选范围 0 例，"
+                f"不属于当前 DRG 筛选范围 {excluded_by_drg_filter_case_count} 例，"
+                f"真正无当前有效分组（未匹配）{unmatched_case_count} 例。"
+            ),
+        })
+        return empty_res
+
+    profiles = {
+        p.case_id: p
+        for p in db.query(DrgIntelClinicalProfile).filter(DrgIntelClinicalProfile.case_id.in_(matched_cids)).all()
+    }
+    settlements = {
+        s.case_id: s
+        for s in db.query(DrgIntelSettlement).filter(DrgIntelSettlement.case_id.in_(matched_cids)).all()
+    }
+    expense_items_by_case: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for it in db.query(DrgIntelExpenseItem).filter(DrgIntelExpenseItem.case_id.in_(matched_cids)).all():
+        expense_items_by_case[it.case_id].append({
+            "id": it.id,
+            "category_id": it.category_id,
+            "is_unclassified": it.is_unclassified,
+        })
+
+    records: list[dict[str, Any]] = []
+    for c in matched_cases:
+        gp = all_current_grouping_by_case[c.id]
+        g = group_by_id[gp.drg_group_id]
+        p = profiles.get(c.id)
+        s = settlements.get(c.id)
+        records.append({
+            "case_id": c.id,
+            "drg_version": g.drg_version,
+            "drg_code": g.drg_code,
+            "drg_name": g.drg_name,
+            "is_surgical_group": g.is_surgical,
+            "complication_level": p.complication_level if p else None,
+            "surgery_complexity": p.surgery_complexity if p else None,
+            "settlement_status": s.settlement_status if s else None,
+            "drg_payable": s.drg_payable if s else None,
+            "actual_total_cost": s.actual_total_cost if s else None,
+            "department_id": c.department_id,
+            "department_name": dept_map.get(c.department_id),
+            "expense_items": expense_items_by_case[c.id],
+        })
+
+    result = identify_data_quality_blockers_from_records(records)
     result.update({
         "total_scoped_cases": total_scoped_cases,
         "matched_case_count": len(matched_cases),
