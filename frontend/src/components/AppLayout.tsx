@@ -59,6 +59,11 @@ export const AppLayout: React.FC = () => {
           background: '#ffffff',
           borderRight: '1px solid #e6eff4',
           boxShadow: '2px 0 12px rgba(15, 37, 55, 0.025)',
+          position: 'sticky',
+          top: 0,
+          height: '100vh',
+          overflowY: 'auto',
+          alignSelf: 'flex-start',
         }}
       >
         <div

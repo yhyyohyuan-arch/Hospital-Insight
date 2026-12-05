@@ -31,6 +31,7 @@ import { CaseComplexityPanel } from '../components/CaseComplexityPanel';
 import { CaseCostVariancePanel } from '../components/CaseCostVariancePanel';
 import { CaseStructurePanel } from '../components/CaseStructurePanel';
 import { EChartBox } from '../components/EChartBox';
+import { OpportunitiesPanel } from '../components/OpportunitiesPanel';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { formatMoney, formatNum, formatPct, negativeStyle } from '../utils/format';
@@ -707,6 +708,18 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                 label: '费用差异诊断 (Task 04.2.4)',
                 children: (
                   <CaseCostVariancePanel
+                    month={month}
+                    departmentId={departmentId}
+                    drgVersion={drgVersion}
+                    drgCode={drgCodeFilter}
+                  />
+                ),
+              },
+              {
+                key: 'opportunities',
+                label: '经营改善机会识别 (Task 04.2.5)',
+                children: (
+                  <OpportunitiesPanel
                     month={month}
                     departmentId={departmentId}
                     drgVersion={drgVersion}

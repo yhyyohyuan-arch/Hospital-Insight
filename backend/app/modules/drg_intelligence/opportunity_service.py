@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.models.tables import Department
 from app.modules.drg_intelligence.calculations import TWO_PLACES, ZERO, calc_completeness_pct, to_decimal
+from app.modules.drg_intelligence.comparability_service import classify_case_comparability
 from app.modules.drg_intelligence.complexity_service import COMPLEXITY_RULE_VERSION, classify_case_complexity
+from app.modules.drg_intelligence.cost_variance_service import (
+    COST_VARIANCE_RULE_VERSION,
+    MIN_VARIANCE_SAMPLE,
+    build_cost_variance_overview,
+)
 from app.modules.drg_intelligence.models import (
     DrgIntelCase,
     DrgIntelCaseGrouping,
@@ -1254,3 +1260,292 @@ def identify_data_quality_blockers(
         ),
     })
     return result
+
+
+# =============================================================================
+# Task 04.2.5 Stage D: Unified Opportunities Overview Orchestration (A / B / C1 / C2)
+# =============================================================================
+
+
+def _dec_str(val: Any) -> Optional[str]:
+    if val is None:
+        return None
+    d = val if isinstance(val, Decimal) else Decimal(str(val))
+    return str(d.quantize(TWO_PLACES, rounding=ROUND_HALF_UP))
+
+
+def _serialize_stage_b_item(item: dict[str, Any]) -> dict[str, Any]:
+    out = {k: v for k, v in item.items() if not k.startswith("_raw_") and not k.endswith("_raw")}
+    out["high_complexity_ratio_pct"] = _dec_str(item.get("high_complexity_ratio_pct_raw"))
+    out["settled_balance"] = _dec_str(item.get("settled_balance_raw"))
+    return out
+
+
+def _serialize_stage_a_item(item: dict[str, Any]) -> dict[str, Any]:
+    out = {k: v for k, v in item.items() if not k.startswith("_raw_") and not k.endswith("_raw")}
+    out["priority_score"] = _dec_str(out.get("priority_score"))
+    out["reference_gap_amount"] = _dec_str(out.get("reference_gap_amount"))
+    out["positive_concentration_pct"] = _dec_str(out.get("positive_concentration_pct"))
+    return out
+
+
+def _collect_stratum_case_metadata(
+    db: Session,
+    month: Optional[str] = None,
+    department_id: Optional[int] = None,
+    drg_version: Optional[str] = None,
+    drg_code: Optional[str] = None,
+) -> dict[str, dict[str, list[Any]]]:
+    """
+    只读收集每个 comparison_stratum_key 内可比病例的 quality_complete_flags 与科室归属信息，
+    供 Stage A 评分器使用（与 Task 04.2.4 分层口径严格一致）。
+    """
+    dept_map = {d.id: d.name for d in db.query(Department).all()}
+    q_groups = db.query(DrgIntelGroup)
+    if department_id is not None:
+        q_groups = q_groups.filter(DrgIntelGroup.department_id == department_id)
+    if drg_version:
+        q_groups = q_groups.filter(DrgIntelGroup.drg_version == drg_version)
+    if drg_code:
+        q_groups = q_groups.filter(DrgIntelGroup.drg_code == drg_code)
+    group_by_id = {g.id: g for g in q_groups.all()}
+
+    q_cases = db.query(DrgIntelCase)
+    if department_id is not None:
+        q_cases = q_cases.filter(DrgIntelCase.department_id == department_id)
+    if month:
+        q_cases = q_cases.filter(DrgIntelCase.month_key == month)
+    cases = q_cases.all()
+    cids = [c.id for c in cases]
+    if not cids or not group_by_id:
+        return {}
+
+    groupings = (
+        db.query(DrgIntelCaseGrouping)
+        .filter(
+            DrgIntelCaseGrouping.is_current == True,  # noqa: E712
+            DrgIntelCaseGrouping.case_id.in_(cids),
+            DrgIntelCaseGrouping.drg_group_id.in_(list(group_by_id.keys())),
+        )
+        .all()
+    )
+    grouping_by_case = _build_unique_current_grouping_map(groupings)
+    matched_cases = [c for c in cases if c.id in grouping_by_case]
+    matched_cids = [c.id for c in matched_cases]
+    if not matched_cids:
+        return {}
+
+    profiles = {
+        p.case_id: p
+        for p in db.query(DrgIntelClinicalProfile).filter(DrgIntelClinicalProfile.case_id.in_(matched_cids)).all()
+    }
+    settlements = {
+        s.case_id: s
+        for s in db.query(DrgIntelSettlement).filter(DrgIntelSettlement.case_id.in_(matched_cids)).all()
+    }
+
+    meta_by_stratum: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {
+            "quality_complete_flags": [],
+            "department_ids": [],
+            "department_names": [],
+            "incomplete_department_case_count": 0,
+        }
+    )
+    for c in matched_cases:
+        gp = grouping_by_case[c.id]
+        g = group_by_id[gp.drg_group_id]
+        p = profiles.get(c.id)
+        s = settlements.get(c.id)
+
+        comp_tier, _, comp_anom = classify_case_complexity(
+            complication_level=p.complication_level if p else None,
+            surgery_complexity=p.surgery_complexity if p else None,
+            is_surgical_group=g.is_surgical,
+        )
+        comp_res = classify_case_comparability(
+            settlement_status=s.settlement_status if s else None,
+            drg_payable=s.drg_payable if s else None,
+            drg_version=g.drg_version,
+            drg_code=g.drg_code,
+            complexity_tier=comp_tier,
+            complication_level=p.complication_level if p else None,
+            surgery_complexity=p.surgery_complexity if p else None,
+            complexity_rule_version=COMPLEXITY_RULE_VERSION,
+            complexity_anomaly_reason=comp_anom,
+        )
+        st = comp_res["comparability_status"]
+        if st not in ("directly_comparable", "preliminary_comparable"):
+            continue
+        skey = comp_res["comparison_stratum_key"]
+        if not skey or not s or s.actual_total_cost is None or s.drg_payable is None or s.drg_balance is None:
+            continue
+
+        meta_by_stratum[skey]["quality_complete_flags"].append(
+            bool(p.quality_data_complete) if p is not None else False
+        )
+        dname = dept_map.get(c.department_id)
+        if c.department_id is None or not dname or not str(dname).strip():
+            meta_by_stratum[skey]["incomplete_department_case_count"] += 1
+        else:
+            meta_by_stratum[skey]["department_ids"].append(c.department_id)
+            meta_by_stratum[skey]["department_names"].append(dname)
+
+    return meta_by_stratum
+
+
+def build_opportunities_overview(
+    db: Session,
+    month: Optional[str] = None,
+    department_id: Optional[int] = None,
+    drg_version: Optional[str] = None,
+    drg_code: Optional[str] = None,
+) -> dict[str, Any]:
+    """
+    Task 04.2.5 Stage D 统一编排层：只读调用 Stage A/B/C 与 C2（样本不足），
+    fail-fast 暴露模块异常，不修改 Stage A/B/C 识别算法，不泄露内部 *_raw 字段。
+    """
+    if department_id is None:
+        query_dept_scope = "all_hospital"
+        query_dept_ids: list[int] = []
+        query_dept_names: list[str] = []
+    else:
+        dept = db.get(Department, department_id)
+        query_dept_scope = "single_department"
+        query_dept_ids = [department_id]
+        query_dept_names = [dept.name] if dept else []
+
+    # 1. Stage A & C2 (from Task 04.2.4 include_raw_decimals=True)
+    variance_ov = build_cost_variance_overview(
+        db=db,
+        month=month,
+        department_id=department_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+        only_sufficient_sample=False,
+        include_raw_decimals=True,
+    )
+    stratum_meta = _collect_stratum_case_metadata(
+        db=db,
+        month=month,
+        department_id=department_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+    )
+
+    class_a_raw: list[dict[str, Any]] = []
+    c2_items: list[dict[str, Any]] = []
+
+    for diag in variance_ov["strata_diagnostics"]:
+        skey = diag["comparison_stratum_key"]
+        meta = stratum_meta.get(skey) or {
+            "quality_complete_flags": [False] * diag["valid_sample_size"],
+            "department_ids": [],
+            "department_names": [],
+            "incomplete_department_case_count": 0,
+        }
+        if not diag["sample_sufficient"]:
+            c2_dept_attr = _resolve_department_attribution(meta["department_ids"], meta["department_names"])
+            if meta.get("incomplete_department_case_count", 0) > 0:
+                c2_dept_attr = {
+                    "department_scope": "unknown",
+                    "department_ids": [],
+                    "department_names": [],
+                    "department_id": None,
+                    "department_name": None,
+                }
+            c2_items.append({
+                "issue_category": "insufficient_evaluation_sample",
+                "comparison_stratum_key": skey,
+                "drg_version": diag["drg_version"],
+                "drg_code": diag["drg_code"],
+                "drg_name": diag["drg_name"],
+                **c2_dept_attr,
+                "incomplete_department_case_count": meta.get("incomplete_department_case_count", 0),
+                "valid_sample_size": diag["valid_sample_size"],
+                "min_sample_threshold": MIN_VARIANCE_SAMPLE,
+                "conclusion_status": diag["conclusion_status"],
+            })
+            continue
+
+        opp = score_stratum_from_variance_result(
+            stratum_diag=diag,
+            quality_complete_flags=meta["quality_complete_flags"],
+            department_ids=meta["department_ids"],
+            department_names=meta["department_names"],
+        )
+        if opp is not None:
+            class_a_raw.append(opp)
+
+    ranked_a, partial_a = rank_class_a_opportunities(class_a_raw)
+    ranked_a_ser = [_serialize_stage_a_item(o) for o in ranked_a]
+    partial_a_ser = [_serialize_stage_a_item(o) for o in partial_a]
+
+    # 2. Stage B (high_complexity_pressure)
+    stage_b_res = identify_high_complexity_pressure(
+        db=db,
+        month=month,
+        department_id=department_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+    )
+    b_items = [_serialize_stage_b_item(o) for o in stage_b_res["opportunities"]]
+
+    # 3. Stage C1 (data_quality_blocker)
+    stage_c_res = identify_data_quality_blockers(
+        db=db,
+        month=month,
+        department_id=department_id,
+        drg_version=drg_version,
+        drg_code=drg_code,
+    )
+    c1_items = stage_c_res["blocked_groups"]
+
+    return {
+        "policy": "DEMO_ONLY",
+        "policy_meta": dict(DEMO_POLICY_META),
+        "filters": {
+            "month": month,
+            "department_id": department_id,
+            "drg_version": drg_version,
+            "drg_code": drg_code,
+        },
+        "department_scope": query_dept_scope,
+        "department_ids": query_dept_ids,
+        "department_names": query_dept_names,
+        "rule_versions": {
+            "comparable_cost_opportunity": SCORE_RULE_VERSION,
+            "high_complexity_pressure": STAGE_B_RULE_VERSION,
+            "data_quality_blocker": STAGE_C_RULE_VERSION,
+            "insufficient_evaluation_sample": COST_VARIANCE_RULE_VERSION,
+        },
+        "opportunities": {
+            "comparable_cost_opportunity": {
+                "status": "success" if (ranked_a_ser or partial_a_ser) else "empty",
+                "items": ranked_a_ser,
+                "partial_items": partial_a_ser,
+                "count": len(ranked_a_ser),
+                "partial_count": len(partial_a_ser),
+                "rule_version": SCORE_RULE_VERSION,
+            },
+            "high_complexity_pressure": {
+                "status": "success" if b_items else "empty",
+                "items": b_items,
+                "count": len(b_items),
+                "rule_version": STAGE_B_RULE_VERSION,
+            },
+            "data_quality_blocker": {
+                "status": "success" if c1_items else "empty",
+                "items": c1_items,
+                "count": len(c1_items),
+                "summary": stage_c_res["summary"],
+                "rule_version": STAGE_C_RULE_VERSION,
+            },
+            "insufficient_evaluation_sample": {
+                "status": "success" if c2_items else "empty",
+                "items": c2_items,
+                "count": len(c2_items),
+                "rule_version": COST_VARIANCE_RULE_VERSION,
+            },
+        },
+    }
