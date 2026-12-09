@@ -71,7 +71,7 @@ export const CaseCostVariancePanel: React.FC<CaseCostVariancePanelProps> = ({
         <Alert
           type="warning"
           showIcon
-          message={`DRG 组内费用差异诊断与改进线索（Task 04.2.4 · ${data?.cost_variance_rule_version || 'demo_variance_v1.0'} · ${data?.policy_status || 'DEMO_ONLY'}）`}
+          message={`DRG 组内费用差异诊断与改进线索（${data?.cost_variance_rule_version || '演示规则 v1.0'} · 仅演示环境）`}
           description={`${data?.policy_disclaimer || ''} ${data?.excluded_high_complexity_notice || ''}`}
         />
 
@@ -177,7 +177,7 @@ export const CaseCostVariancePanel: React.FC<CaseCostVariancePanelProps> = ({
                   r.cost_stats?.sample_cv_pct != null ? `${formatNum(r.cost_stats.sample_cv_pct, 2)}%` : '不可计算',
               },
               {
-                title: 'P75+ vs 参考组差额(元)',
+                title: 'P75+ 对比参考组差额(元)',
                 align: 'right',
                 width: 150,
                 render: (_: any, r: any) =>
@@ -224,7 +224,7 @@ export const CaseCostVariancePanel: React.FC<CaseCostVariancePanelProps> = ({
               type="warning"
               showIcon
               message="医疗质量安全与非因果边界声明"
-              description="本分层诊断仅基于 DEMO_ONLY 模拟数据的描述性统计；偏高费用不等同于浪费或医疗不合理，低费用不等同于高效率，任何核验均不得以牺牲医疗质量与临床安全为前提。"
+              description="本分层诊断仅基于演示环境模拟数据的描述性统计；偏高费用不等同于浪费或医疗不合理，低费用不等同于高效率，任何核验均不得以牺牲医疗质量与临床安全为前提。"
             />
 
             <Descriptions bordered size="small" column={3}>

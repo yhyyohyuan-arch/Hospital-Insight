@@ -20,6 +20,7 @@ import {
 } from 'antd';
 import { ReloadOutlined, SafetyCertificateOutlined, SearchOutlined } from '@ant-design/icons';
 import { api } from '../services/api';
+import { tLabel } from '../utils/zhLabels';
 
 const { Title, Text } = Typography;
 
@@ -147,11 +148,11 @@ export const ClinicalCompliancePage: React.FC = () => {
               医疗过程合规与 DRG 执行到位中心
             </Title>
             <Text type="secondary">
-              医嘱-执行-病历-收费一致性核验 · 版本化规则引擎 · 确定性 DRG 执行质量下钻（DEMO_ONLY）
+              医嘱-执行-病历-收费一致性核验 · 版本化规则引擎 · 确定性 DRG 执行质量下钻（仅演示环境）
             </Text>
           </div>
           <Space>
-            <Tag color="cyan">DEMO_ONLY 合成数据</Tag>
+            <Tag color="cyan">演示合成数据</Tag>
             <Button icon={<ReloadOutlined />} onClick={handleEvaluate} type="primary">
               重新执行合规核查
             </Button>
@@ -231,7 +232,7 @@ export const ClinicalCompliancePage: React.FC = () => {
                     scroll={{ x: 960 }}
                     pagination={{ pageSize: 8 }}
                     columns={[
-                      { title: '风险', dataIndex: 'risk_level', width: 80, render: (v) => <Tag color={RISK_COLORS[v]}>{v}</Tag> },
+                      { title: '风险', dataIndex: 'risk_level', width: 80, render: (v) => <Tag color={RISK_COLORS[v]}>{tLabel(v)}</Tag> },
                       { title: '病例号', dataIndex: 'case_code', width: 130 },
                       { title: '科室', dataIndex: 'department_name', width: 100 },
                       { title: '预警标题', dataIndex: 'title', width: 240 },
@@ -271,10 +272,10 @@ export const ClinicalCompliancePage: React.FC = () => {
                     { title: '医嘱号', dataIndex: 'order_no', width: 110 },
                     { title: '病例号', dataIndex: 'case_code', width: 130 },
                     { title: '科室', dataIndex: 'department_name', width: 100 },
-                    { title: '类别', dataIndex: 'order_category', width: 90, render: (v) => <Tag>{v}</Tag> },
+                    { title: '类别', dataIndex: 'order_category', width: 90, render: (v) => <Tag>{tLabel(v)}</Tag> },
                     { title: '项目名称', dataIndex: 'item_name', width: 180 },
-                    { title: '医嘱状态', dataIndex: 'order_status', width: 120, render: (v) => <Tag color={v === 'cancelled' || v === 'patient_refused' || v === 'scheduled' ? 'cyan' : 'blue'}>{v}</Tag> },
-                    { title: '匹配结果', dataIndex: 'match_status', width: 140, render: (v) => <Tag color={v === 'matched' || v === 'unexecuted_valid' ? 'green' : 'volcano'}>{v}</Tag> },
+                    { title: '医嘱状态', dataIndex: 'order_status', width: 120, render: (v) => <Tag color={v === 'cancelled' || v === 'patient_refused' || v === 'scheduled' ? 'cyan' : 'blue'}>{tLabel(v)}</Tag> },
+                    { title: '匹配结果', dataIndex: 'match_status', width: 140, render: (v) => <Tag color={v === 'matched' || v === 'unexecuted_valid' ? 'green' : 'volcano'}>{tLabel(v)}</Tag> },
                     { title: '判定说明', dataIndex: 'match_reason' },
                   ]}
                 />

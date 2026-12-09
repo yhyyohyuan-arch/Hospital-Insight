@@ -34,7 +34,7 @@ export const KnowledgeBasePage: React.FC = () => {
             指标口径、DRG 分析方法、成本控制规范与典型案例 · 强制标注来源与版本
           </Text>
         </div>
-        <Tag color="blue">DEMO_ONLY</Tag>
+        <Tag color="blue">仅演示环境</Tag>
       </Space>
 
       <Space wrap>

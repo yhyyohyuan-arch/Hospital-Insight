@@ -120,7 +120,7 @@ export const CaseComparabilityPanel: React.FC<CaseComparabilityPanelProps> = ({
         <Alert
           type="warning"
           showIcon
-          message={`病例可比性与 DRG 组内异质性分析（Task 04.2.3 · ${data?.comparability_rule_version || 'demo_comparability_v1.0'} · ${data?.policy_status || 'DEMO_ONLY'}）`}
+          message={`病例可比性与 DRG 组内异质性分析（${data?.comparability_rule_version || '演示规则 v1.0'} · 仅演示环境）`}
           description={`${data?.policy_disclaimer || ''} ${data?.boundary_notice || ''}`}
         />
 

@@ -29,6 +29,7 @@ import {
 } from 'antd';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { tLabel } from '../utils/zhLabels';
 
 const { Title, Text } = Typography;
 
@@ -116,7 +117,7 @@ export const DataCenterPage: React.FC = () => {
 
   const handleResetDemo = async () => {
     await api.post('/api/v1/data-center/demo/reset');
-    message.success('内置 DEMO 模拟数据集已重置并重新校验入库');
+    message.success('内置演示模拟数据集已重置并重新校验入库');
     loadAll();
   };
 
@@ -134,8 +135,8 @@ export const DataCenterPage: React.FC = () => {
           </Col>
           {canWrite && (
             <Col>
-              <Popconfirm title="确认重置内置 DEMO 模拟数据集？" onConfirm={handleResetDemo}>
-                <Button icon={<ReloadOutlined />}>重置 DEMO 模拟数据</Button>
+              <Popconfirm title="确认重置内置演示模拟数据集？" onConfirm={handleResetDemo}>
+                <Button icon={<ReloadOutlined />}>重置演示模拟数据</Button>
               </Popconfirm>
             </Col>
           )}
@@ -176,7 +177,7 @@ export const DataCenterPage: React.FC = () => {
                           style={{ width: 260 }}
                           options={[
                             { label: '全院/科室经营汇总数据 (ops)', value: 'ops' },
-                            { label: 'CHS-DRG 结算盈亏明细 (drg)', value: 'drg' },
+                            { label: 'CHS-DRG 结算盈亏明细', value: 'drg' },
                             { label: '单病种多 Sheet 费用明细清单 (fee)', value: 'fee' },
                           ]}
                         />
@@ -241,14 +242,14 @@ export const DataCenterPage: React.FC = () => {
                       pagination={false}
                       dataSource={batches}
                       columns={[
-                        { title: '批次编码', dataIndex: 'batch_code', render: (v, r: any) => <Space><strong>{v}</strong>{r.is_demo && <Tag color="orange">DEMO</Tag>}</Space> },
+                        { title: '批次编码', dataIndex: 'batch_code', render: (v, r: any) => <Space><strong>{v}</strong>{r.is_demo && <Tag color="orange">演示</Tag>}</Space> },
                         { title: '来源类型', dataIndex: 'source_type' },
                         { title: '来源文件', dataIndex: 'filename' },
                         { title: '记录数', dataIndex: 'record_count', align: 'right' },
                         {
                           title: '质检状态',
                           dataIndex: 'quality_status',
-                          render: (v) => <Tag color={v === 'passed' ? 'green' : v === 'warning' ? 'orange' : 'red'}>{v}</Tag>,
+                          render: (v) => <Tag color={v === 'passed' ? 'green' : v === 'warning' ? 'orange' : 'red'}>{tLabel(v)}</Tag>,
                         },
                         { title: '上传人', dataIndex: 'uploaded_by' },
                         { title: '入库时间', dataIndex: 'created_at', render: (v: string) => v.slice(0, 19).replace('T', ' ') },
@@ -267,7 +268,7 @@ export const DataCenterPage: React.FC = () => {
                           title: '级别',
                           dataIndex: 'severity',
                           width: 90,
-                          render: (v) => <Tag color={v === 'error' ? 'red' : v === 'warning' ? 'orange' : 'blue'}>{v}</Tag>,
+                          render: (v) => <Tag color={v === 'error' ? 'red' : v === 'warning' ? 'orange' : 'blue'}>{tLabel(v)}</Tag>,
                         },
                         { title: '目标对象', dataIndex: 'target_ref', width: 200 },
                         { title: '质检详情', dataIndex: 'message' },

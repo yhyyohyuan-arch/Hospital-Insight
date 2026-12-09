@@ -4,6 +4,8 @@ import zhCN from 'antd/locale/zh_CN';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AnomalyCenterPage } from './pages/AnomalyCenterPage';
+import { AttributionPage } from './pages/AttributionPage';
 import { BusinessCockpitPage } from './pages/BusinessCockpitPage';
 import { DataCenterPage } from './pages/DataCenterPage';
 import { DepartmentAnalyticsPage } from './pages/DepartmentAnalyticsPage';
@@ -18,7 +20,6 @@ import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReservedPage } from './pages/ReservedPage';
 import { SystemPage } from './pages/SystemPage';
-import { TcmPage } from './pages/TcmPage';
 
 const TargetsBudgetPage = lazy(() => import('./pages/TargetsBudgetPage'));
 const ForecastSimulationPage = lazy(() => import('./pages/ForecastSimulationPage'));
@@ -78,6 +79,8 @@ export const App: React.FC = () => {
               <Route index element={<BusinessCockpitPage />} />
               <Route path="executive-briefs" element={<ExecutiveBriefPage />} />
               <Route path="analysis-workspace" element={<IntelligentAnalysisPage />} />
+              <Route path="anomalies" element={<AnomalyCenterPage />} />
+              <Route path="attributions" element={<AttributionPage />} />
               <Route path="external-events" element={<ExternalEventsPage />} />
               <Route path="improvements" element={<ImprovementTrackingPage />} />
               <Route path="targets-budget" element={<Suspense fallback={<Spin />}><TargetsBudgetPage /></Suspense>} />
@@ -92,7 +95,7 @@ export const App: React.FC = () => {
               <Route path="drg-intelligence" element={<DrgIntelligenceCockpitPage />} />
               <Route path="drg" element={<DrgPage />} />
               <Route path="insurance-audit" element={<InsuranceAuditPage />} />
-              <Route path="tcm" element={<TcmPage />} />
+              <Route path="tcm" element={<Navigate to="/drg-migration" replace />} />
               <Route path="data-center" element={<DataCenterPage />} />
               <Route path="reserved/pathway" element={<ReservedPage moduleKey="pathway" />} />
               <Route path="reserved/reports" element={<ReservedPage moduleKey="reports" />} />

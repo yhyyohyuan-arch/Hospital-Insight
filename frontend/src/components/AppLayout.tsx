@@ -26,14 +26,16 @@ export const AppLayout: React.FC = () => {
   const { user, health, healthError, moneyUnit, setMoneyUnit, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const isWorkbenchRoute = location.pathname === '/anomalies' || location.pathname === '/attributions';
 
   const menuItems = [
     { key: '/', icon: <DashboardOutlined />, label: '医院经营驾驶舱' },
     { key: '/executive-briefs', icon: <FileTextOutlined />, label: '院长经营速报' },
     { key: '/analysis-workspace', icon: <BarChartOutlined />, label: '智能经营分析' },
-    { key: '/drg-intelligence', icon: <RadarChartOutlined />, label: 'DRG Intelligence' },
+    { key: '/anomalies', icon: <RadarChartOutlined />, label: '异常发现中心' },
+    { key: '/attributions', icon: <BranchesOutlined />, label: '多维归因分析' },
+    { key: '/drg-intelligence', icon: <RadarChartOutlined />, label: 'DRG 智能分析' },
     { key: '/clinical-compliance', icon: <AuditOutlined />, label: '医疗过程合规中心' },
-    { key: '/drg-migration', icon: <BranchesOutlined />, label: 'DRG 版本迁移中心' },
     { key: '/external-events', icon: <CloudServerOutlined />, label: '外部环境关联分析' },
     { key: '/improvements', icon: <BranchesOutlined />, label: '改进追踪与效果验证' },
     { key: '/targets-budget', icon: <AuditOutlined />, label: '经营目标与预算执行' },
@@ -44,7 +46,7 @@ export const AppLayout: React.FC = () => {
     { key: '/departments', icon: <TeamOutlined />, label: '科室经营分析中心' },
     { key: '/drg', icon: <BarChartOutlined />, label: 'DRG 明细与六步法' },
     { key: '/insurance-audit', icon: <AuditOutlined />, label: '医保五合理核查' },
-    { key: '/tcm', icon: <MedicineBoxOutlined />, label: '中医特色与 DRG 3.0' },
+    { key: '/drg-migration', icon: <BranchesOutlined />, label: 'DRG 2.0 / 3.0 对比与迁移' },
     ...(hasPermission('data_center:read')
       ? [
           { key: '/data-center', icon: <DatabaseOutlined />, label: '数据中心' },
@@ -60,7 +62,12 @@ export const AppLayout: React.FC = () => {
   ];
 
   return (
-    <Layout style={{ minHeight: '100vh', background: '#f3f7fa' }}>
+    <Layout
+      style={{
+        ...(isWorkbenchRoute ? { height: '100vh', overflow: 'hidden' } : { minHeight: '100vh' }),
+        background: '#f3f7fa',
+      }}
+    >
       <Sider
         className="meditech-sider"
         theme="light"
@@ -126,7 +133,12 @@ export const AppLayout: React.FC = () => {
         />
       </Sider>
 
-      <Layout style={{ background: '#f3f7fa' }}>
+      <Layout
+        style={{
+          background: '#f3f7fa',
+          ...(isWorkbenchRoute ? { height: '100vh', minHeight: 0, overflow: 'hidden' } : {}),
+        }}
+      >
         <Header
           style={{
             background: 'rgba(255, 255, 255, 0.92)',
@@ -139,8 +151,9 @@ export const AppLayout: React.FC = () => {
             flexWrap: 'wrap',
             height: 'auto',
             minHeight: 64,
+            flexShrink: 0,
             gap: 10,
-            position: 'sticky',
+            position: isWorkbenchRoute ? 'relative' : 'sticky',
             top: 0,
             zIndex: 10,
           }}
@@ -158,7 +171,7 @@ export const AppLayout: React.FC = () => {
               title={
                 healthError
                   ? '无法连接后端服务'
-                  : `后端 v${health?.version} | 数据库: ${health?.database_dialect} | AI建议: 预留(待接入TraceLens)`
+                  : `后端 v${health?.version} | 数据库: ${health?.database_dialect} | Trace 外部事件契约 v1 已接入（独立解耦）`
               }
             >
               <Tag
@@ -210,7 +223,20 @@ export const AppLayout: React.FC = () => {
           </Space>
         </Header>
 
-        <Content style={{ margin: '18px 22px', minHeight: 360 }}>
+        <Content
+          style={
+            isWorkbenchRoute
+              ? {
+                  flex: 1,
+                  minHeight: 0,
+                  margin: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                }
+              : { margin: '18px 22px', minHeight: 360 }
+          }
+        >
           <Outlet />
         </Content>
       </Layout>

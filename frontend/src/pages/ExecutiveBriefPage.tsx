@@ -87,7 +87,7 @@ export const ExecutiveBriefPage: React.FC = () => {
         </Col>
         <Col>
           <Space>
-            <Tag color="blue">DEMO_ONLY</Tag>
+            <Tag color="blue">仅演示环境</Tag>
             <Segmented
               value={limit}
               onChange={(v) => setLimit(Number(v))}

@@ -1,5 +1,6 @@
 import io
 import json
+import re
 from datetime import date, datetime
 from typing import Any
 
@@ -153,18 +154,106 @@ def generate_excel_template(template_type: str) -> tuple[bytes, str]:
     return buf.getvalue(), filename
 
 
-def _read_uploaded_frames(content: bytes, filename: str, import_type: str) -> tuple[list[str], pd.DataFrame]:
+_HEADER_KEYWORDS = (
+    "科室", "病案", "日期", "年月", "年份", "月份", "收入", "支出", "费用",
+    "drg", "人次", "出院", "床位", "诊断", "手术", "权重", "项目", "金额", "医师", "医保",
+)
+_FOOTER_PREFIXES = ("合计", "总计", "小计", "注：", "注:", "备注：", "备注:", "说明：", "说明:")
+
+
+def _detect_header_row(raw_df: pd.DataFrame) -> int:
+    """Detect real header row index (0-based) in sheets that have banner/title rows."""
+    if raw_df.empty:
+        return 0
+    max_scan = min(12, len(raw_df))
+    best_idx = 0
+    best_score = -1e9
+    for idx in range(max_scan):
+        vals = [v for v in raw_df.iloc[idx].tolist() if pd.notna(v) and str(v).strip() != ""]
+        if len(vals) < 2:
+            continue
+        strs = [str(v).strip() for v in vals]
+        # Penalize pure numbers or long banner prose
+        num_cnt = sum(1 for s in strs if re.fullmatch(r"-?\d+(?:\.\d+)?%?", s.replace(",", "")))
+        long_cnt = sum(1 for s in strs if len(s) > 40)
+        kw_hits = sum(1 for s in strs if any(kw in s.lower() for kw in _HEADER_KEYWORDS))
+        score = len(strs) * 1.5 + kw_hits * 3.0 - num_cnt * 2.0 - long_cnt * 4.0
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+    return best_idx
+
+
+def _normalize_frame_from_raw(raw_df: pd.DataFrame) -> pd.DataFrame:
+    if raw_df.empty:
+        return pd.DataFrame()
+    hdr_idx = _detect_header_row(raw_df)
+    raw_cols = raw_df.iloc[hdr_idx].tolist()
+    cols: list[str] = []
+    seen: dict[str, int] = {}
+    for i, c in enumerate(raw_cols):
+        name = str(c).strip() if pd.notna(c) and str(c).strip() != "" else f"Unnamed: {i}"
+        if name in seen:
+            seen[name] += 1
+            name = f"{name}_{seen[name]}"
+        else:
+            seen[name] = 0
+        cols.append(name)
+
+    df = raw_df.iloc[hdr_idx + 1:].copy()
+    df.columns = cols
+    # Drop completely empty rows & trailing unnamed empty columns
+    df = df.dropna(how="all")
+    keep_cols = [c for c in df.columns if not (c.startswith("Unnamed:") and df[c].isna().all())]
+    df = df[keep_cols] if keep_cols else df
+
+    # Drop footer/summary rows like 合计 / 注：
+    if not df.empty:
+        first_col = df.columns[0]
+        mask = ~df[first_col].astype(str).str.strip().str.startswith(_FOOTER_PREFIXES)
+        df = df[mask]
+    return df.reset_index(drop=True)
+
+
+def _read_all_sheets(content: bytes, filename: str) -> list[tuple[str, pd.DataFrame]]:
     lower = filename.lower()
     if lower.endswith(".csv"):
-        df = pd.read_csv(io.BytesIO(content))
-        return ["CSV"], df
+        raw = pd.read_csv(io.BytesIO(content), header=None)
+        return [("CSV", _normalize_frame_from_raw(raw))]
+    xl = pd.ExcelFile(io.BytesIO(content))
+    out: list[tuple[str, pd.DataFrame]] = []
+    for sname in xl.sheet_names:
+        try:
+            raw = xl.parse(sname, header=None)
+            df = _normalize_frame_from_raw(raw)
+            if not df.empty:
+                out.append((sname, df))
+        except Exception:
+            continue
+    return out
+
+
+def _read_uploaded_frames(
+    content: bytes,
+    filename: str,
+    import_type: str,
+    sheet_name: str | None = None,
+) -> tuple[list[str], pd.DataFrame]:
+    lower = filename.lower()
+    if lower.endswith(".csv"):
+        raw = pd.read_csv(io.BytesIO(content), header=None)
+        return ["CSV"], _normalize_frame_from_raw(raw)
 
     xl = pd.ExcelFile(io.BytesIO(content))
     sheet_names = xl.sheet_names
+    if sheet_name and sheet_name in sheet_names:
+        raw = xl.parse(sheet_name, header=None)
+        return sheet_names, _normalize_frame_from_raw(raw)
+
     if import_type == "fee" and len(sheet_names) > 1:
         frames = []
         for sname in sheet_names:
-            sub = xl.parse(sname)
+            sub = _normalize_frame_from_raw(xl.parse(sname, header=None))
             if sub.empty:
                 continue
             if "病案号" not in sub.columns and "case_no" not in sub.columns:
@@ -173,12 +262,17 @@ def _read_uploaded_frames(content: bytes, filename: str, import_type: str) -> tu
         df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
         return sheet_names, df
 
-    df = xl.parse(sheet_names[0])
+    df = _normalize_frame_from_raw(xl.parse(sheet_names[0], header=None))
     return sheet_names, df
 
 
-def inspect_upload_file(content: bytes, filename: str, import_type: str) -> dict[str, Any]:
-    sheet_names, df = _read_uploaded_frames(content, filename, import_type)
+def inspect_upload_file(
+    content: bytes,
+    filename: str,
+    import_type: str,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
+    sheet_names, df = _read_uploaded_frames(content, filename, import_type, sheet_name=sheet_name)
     headers = [str(c).strip() for c in df.columns.tolist()]
     expected = TEMPLATE_COLUMNS.get(import_type, [])
 
@@ -226,10 +320,33 @@ def _safe_date(val: Any, fallback: date | None = None) -> date | None:
         return val.date()
     if isinstance(val, date):
         return val
+    s = str(val).strip()
+    # Support "YYYY-MM" or "YYYY/MM" -> 1st of month
+    m_ym = re.fullmatch(r"(\d{4})[-/年](\d{1,2})月?", s)
+    if m_ym:
+        try:
+            return date(int(m_ym.group(1)), int(m_ym.group(2)), 1)
+        except ValueError:
+            return fallback
+    # Support pure year "2025" or "2025年"
+    m_y = re.fullmatch(r"(\d{4})(?:\.0)?年?", s)
+    if m_y:
+        yr = int(m_y.group(1))
+        if 1990 <= yr <= 2100:
+            return date(yr, 12, 31)
     try:
-        return pd.to_datetime(val).date()
+        return pd.to_datetime(s).date()
     except Exception:
         return fallback
+
+
+def _unit_scale(col_name: str | None) -> float:
+    """Convert 万元 columns to 元 automatically."""
+    if not col_name:
+        return 1.0
+    if "万元" in col_name or "(万)" in col_name or "（万" in col_name:
+        return 10000.0
+    return 1.0
 
 
 def commit_upload_file(
@@ -239,22 +356,26 @@ def commit_upload_file(
     import_type: str,
     column_mapping: dict[str, str],
     username: str,
+    sheet_name: str | None = None,
 ) -> dict[str, Any]:
-    sheet_names, df = _read_uploaded_frames(content, filename, import_type)
+    sheet_names, df = _read_uploaded_frames(content, filename, import_type, sheet_name=sheet_name)
     df.columns = [str(c).strip() for c in df.columns]
 
     # Load configurable cleaning rules from DB
     alias_rows = db.query(DepartmentAliasMapping).filter(DepartmentAliasMapping.is_active == True).all()  # noqa: E712
     alias_dict = {r.raw_name.strip(): r.standard_name.strip() for r in alias_rows}
-    dept_by_name = {d.name: d for d in db.query(Department).all()}
+    all_depts = db.query(Department).all()
+    dept_by_name = {d.name: d for d in all_depts}
+    existing_codes = {d.code for d in all_depts}
     fee_map_rows = db.query(FeeCategoryMapping).all()
     fee_map_dict = {r.raw_subject.strip(): r for r in fee_map_rows}
 
-    batch_code = f"IMP-{import_type.upper()}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    batch_code = f"IMP-{import_type.upper()}-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}"
+    batch_fname = f"{filename} [{sheet_name}]" if sheet_name else filename
     batch = DataBatch(
         batch_code=batch_code,
         source_type=f"excel_{import_type}",
-        filename=filename,
+        filename=batch_fname,
         status="completed",
         record_count=0,
         quality_status="passed",
@@ -267,6 +388,7 @@ def commit_upload_file(
     quality_issues: list[DataQualityRecord] = []
     inserted = 0
     cleaned_aliases = 0
+    created_depts = 0
 
     def get_val(row: pd.Series, field_key: str) -> Any:
         col = column_mapping.get(field_key)
@@ -274,32 +396,63 @@ def commit_upload_file(
             return None
         return row[col]
 
-    def resolve_dept(raw_dept: Any, row_idx: int) -> Department | None:
-        nonlocal cleaned_aliases
-        if raw_dept is None or (isinstance(raw_dept, float) and pd.isna(raw_dept)) or str(raw_dept).strip() == "":
-            quality_issues.append(DataQualityRecord(
-                batch_id=batch.id, check_type="missing", severity="error",
-                target_table=import_type, target_ref=f"第{row_idx + 2}行",
-                message="科室名称缺失，该记录已跳过。",
-            ))
-            return None
-        name = str(raw_dept).strip()
+    def resolve_dept(raw_dept: Any, row_idx: int, allow_hospital_fallback: bool = False) -> Department | None:
+        nonlocal cleaned_aliases, created_depts
+        is_empty = raw_dept is None or (isinstance(raw_dept, float) and pd.isna(raw_dept)) or str(raw_dept).strip() == ""
+        if is_empty:
+            if allow_hospital_fallback:
+                name = "全院汇总"
+            else:
+                quality_issues.append(DataQualityRecord(
+                    batch_id=batch.id, check_type="missing", severity="error",
+                    target_table=import_type, target_ref=f"第{row_idx + 2}行",
+                    message="科室名称缺失，该记录已跳过。",
+                ))
+                return None
+        else:
+            name = str(raw_dept).strip()
         if name in alias_dict:
             name = alias_dict[name]
             cleaned_aliases += 1
         dept = dept_by_name.get(name)
         if not dept:
+            # Auto-create unrecognized department so real hospital workbooks import without silent drops
+            seq = len(existing_codes) + 1
+            while f"AUTO_{seq:03d}" in existing_codes:
+                seq += 1
+            new_code = f"AUTO_{seq:03d}"
+            existing_codes.add(new_code)
+            dept = Department(
+                code=new_code,
+                name=name,
+                category="inpatient",
+                has_inpatient=True,
+                has_drg=(name != "全院汇总"),
+                open_beds=0 if name == "全院汇总" else 30,
+                is_active=True,
+            )
+            db.add(dept)
+            db.flush()
+            dept_by_name[name] = dept
+            created_depts += 1
             quality_issues.append(DataQualityRecord(
-                batch_id=batch.id, check_type="logic_error", severity="warning",
-                target_table=import_type, target_ref=f"第{row_idx + 2}行/{name}",
-                message=f"未识别科室“{name}”，请在数据中心添加科室别名映射后重新导入。",
+                batch_id=batch.id, check_type="logic_error", severity="info",
+                target_table=import_type, target_ref=f"{name}",
+                message=f"系统未预设科室「{name}」，已自动建档（{new_code}）并完成入库。",
             ))
         return dept
 
     if import_type == "ops":
         seen_keys: set[tuple[date, int]] = set()
+        has_dept_col = bool(column_mapping.get("department") and column_mapping["department"] in df.columns)
+        has_exp_col = bool(column_mapping.get("medical_expense") and column_mapping["medical_expense"] in df.columns)
+        has_cons_col = bool(column_mapping.get("consumables_expense") and column_mapping["consumables_expense"] in df.columns)
+        rev_scale = _unit_scale(column_mapping.get("medical_revenue"))
+        exp_scale = _unit_scale(column_mapping.get("medical_expense"))
+        cons_scale = _unit_scale(column_mapping.get("consumables_expense"))
+
         for idx, row in df.iterrows():
-            dept = resolve_dept(get_val(row, "department"), idx)
+            dept = resolve_dept(get_val(row, "department"), idx, allow_hospital_fallback=not has_dept_col)
             rdate = _safe_date(get_val(row, "record_date"))
             if not dept or not rdate:
                 if not rdate:
@@ -324,9 +477,12 @@ def commit_upload_file(
             surg = _safe_int(get_val(row, "surgeries"), 0)
             open_bd = _safe_float(get_val(row, "open_bed_days"), 0.0)
             occ_bd = _safe_float(get_val(row, "occupied_bed_days"), 0.0)
-            rev = _safe_float(get_val(row, "medical_revenue"), None)
-            exp = _safe_float(get_val(row, "medical_expense"), None)
-            cons = _safe_float(get_val(row, "consumables_expense"), None)
+            rev_raw = _safe_float(get_val(row, "medical_revenue"), None)
+            exp_raw = _safe_float(get_val(row, "medical_expense"), None if has_exp_col else 0.0)
+            cons_raw = _safe_float(get_val(row, "consumables_expense"), None if has_cons_col else 0.0)
+            rev = round(rev_raw * rev_scale, 2) if rev_raw is not None else None
+            exp = round(exp_raw * exp_scale, 2) if exp_raw is not None else None
+            cons = round(cons_raw * cons_scale, 2) if cons_raw is not None else None
 
             is_suspect = False
             reasons = []
@@ -390,13 +546,32 @@ def commit_upload_file(
             patient_admits.setdefault((gender, age), set()).add(admit_d)
             parsed_rows.append((idx, row, dept, case_no, gender, age, admit_d))
 
+        drg_objects: list[DrgCase] = []
+        drug_fee_col = next((c for c in df.columns if "药品费" in c), None)
+        cons_fee_col = next((c for c in df.columns if "卫生材料费" in c or "耗材费" in c), None)
+        exam_fee_col = next((c for c in df.columns if "检查检验费" in c or "检查费" in c), None)
+
         for idx, row, dept, case_no, gender, age, admit_d in parsed_rows:
             disch_d = _safe_date(get_val(row, "discharge_date"), admit_d)
             settle_d = _safe_date(get_val(row, "settlement_date"), disch_d)
             total_cost = round(_safe_float(get_val(row, "total_cost"), 0.0) or 0.0, 2)
-            drg_payable = round(_safe_float(get_val(row, "drg_payable"), 0.0) or 0.0, 2)
+            drg_standard = round(_safe_float(get_val(row, "drg_standard"), 0.0) or 0.0, 2)
+            drg_payable_val = _safe_float(get_val(row, "drg_payable"), None)
+            drg_payable = round(drg_payable_val if drg_payable_val is not None else drg_standard, 2)
+            if drg_standard == 0.0 and drg_payable > 0.0:
+                drg_standard = drg_payable
             profit_loss = round(_safe_float(get_val(row, "profit_loss"), drg_payable - total_cost) or 0.0, 2)
             surplus_ratio = round(_safe_float(get_val(row, "surplus_ratio"), (profit_loss / drg_payable * 100.0 if drg_payable else 0.0)) or 0.0, 2)
+
+            drug_ratio = _safe_float(get_val(row, "drug_ratio"), None)
+            if drug_ratio is None and drug_fee_col and total_cost > 0:
+                drug_ratio = (_safe_float(row.get(drug_fee_col), 0.0) or 0.0) / total_cost * 100.0
+            cons_ratio = _safe_float(get_val(row, "consumable_ratio"), None)
+            if cons_ratio is None and cons_fee_col and total_cost > 0:
+                cons_ratio = (_safe_float(row.get(cons_fee_col), 0.0) or 0.0) / total_cost * 100.0
+            exam_ratio = _safe_float(get_val(row, "exam_ratio"), None)
+            if exam_ratio is None and exam_fee_col and total_cost > 0:
+                exam_ratio = (_safe_float(row.get(exam_fee_col), 0.0) or 0.0) / total_cost * 100.0
 
             if total_cost < 0:
                 quality_issues.append(DataQualityRecord(
@@ -405,7 +580,7 @@ def commit_upload_file(
                     message=f"病案号 {case_no} 总费用为负数（{total_cost}）。",
                 ))
 
-            db.add(DrgCase(
+            drg_objects.append(DrgCase(
                 batch_id=batch.id,
                 department_id=dept.id,
                 case_no=case_no,
@@ -435,20 +610,22 @@ def commit_upload_file(
                 weight=round(_safe_float(get_val(row, "weight"), 1.0) or 1.0, 4),
                 rate=round(_safe_float(get_val(row, "rate"), 0.0) or 0.0, 2),
                 drg_payable=drg_payable,
-                drg_standard=round(_safe_float(get_val(row, "drg_standard"), drg_payable) or 0.0, 2),
+                drg_standard=drg_standard,
                 profit_loss=profit_loss,
                 surplus_ratio=surplus_ratio,
                 settlement_method=str(get_val(row, "settlement_method") or "DRG结算").strip(),
                 is_non_local=str(get_val(row, "is_non_local") or "").strip() in ("是", "1", "true", "True", "异地"),
                 medical_rev_ratio=round(_safe_float(get_val(row, "medical_rev_ratio"), 0.0) or 0.0, 2),
-                exam_ratio=round(_safe_float(get_val(row, "exam_ratio"), 0.0) or 0.0, 2),
-                drug_ratio=round(_safe_float(get_val(row, "drug_ratio"), 0.0) or 0.0, 2),
-                consumable_ratio=round(_safe_float(get_val(row, "consumable_ratio"), 0.0) or 0.0, 2),
+                exam_ratio=round(exam_ratio or 0.0, 2),
+                drug_ratio=round(drug_ratio or 0.0, 2),
+                consumable_ratio=round(cons_ratio or 0.0, 2),
                 homepage_issue=str(get_val(row, "homepage_issue") or "").strip() or None,
                 coding_issue=str(get_val(row, "coding_issue") or "").strip() or None,
                 is_demo=False,
             ))
             inserted += 1
+        if drg_objects:
+            db.bulk_save_objects(drg_objects)
 
     elif import_type == "fee":
         for idx, row in df.iterrows():
@@ -493,8 +670,10 @@ def commit_upload_file(
     batch.quality_status = "suspect" if error_cnt > 0 else ("warning" if warn_cnt > 0 else "passed")
     batch.quality_summary_json = json.dumps({
         "sheet_count": len(sheet_names),
+        "sheet_name": sheet_name,
         "inserted_rows": inserted,
         "cleaned_department_aliases": cleaned_aliases,
+        "created_departments": created_depts,
         "errors": error_cnt,
         "warnings": warn_cnt,
     }, ensure_ascii=False)
@@ -503,8 +682,10 @@ def commit_upload_file(
     return {
         "batch_id": batch.id,
         "batch_code": batch.batch_code,
+        "sheet_name": sheet_name,
         "inserted_rows": inserted,
         "cleaned_department_aliases": cleaned_aliases,
+        "created_departments": created_depts,
         "quality_status": batch.quality_status,
         "error_count": error_cnt,
         "warning_count": warn_cnt,

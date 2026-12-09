@@ -21,10 +21,17 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # Reserved integration switches (all disabled in current phase)
+    AUTO_SEED_DEMO: bool = True
     HIS_ADAPTER_MODE: str = "mock"
     DINGTALK_ENABLED: bool = False
     AI_PROVIDER_ENABLED: bool = False
     TRACELENS_ENABLED: bool = False
+
+    # Qwen OpenAI-compatible API for smart data import routing (key from env only)
+    QWEN_BASE_URL: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    QWEN_API_KEY: str = ""
+    QWEN_MODEL: str = "qwen-plus"
+    QWEN_TIMEOUT_SECONDS: float = 20.0
 
     model_config = SettingsConfigDict(
         env_file=str(PROJECT_ROOT / ".env"),

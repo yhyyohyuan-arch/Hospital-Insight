@@ -19,13 +19,11 @@ backend/.env
 *.local
 
 # Local Database & Uploaded Sensitive Data
-data/*.db
-data/*.db.bak*
-data/*.sqlite*
+*.db
+*.db.bak*
+*.sqlite*
 data/uploads/*
 !data/uploads/.gitkeep
-backend/data/*.db
-backend/data/*.sqlite*
 
 # Logs & OS
 *.log

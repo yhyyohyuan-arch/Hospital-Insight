@@ -86,14 +86,14 @@ export const ForecastSimulationPage: React.FC = () => {
             确定性线性漂移外推 · 敏感性情景调节 · 显式置信区间与假设声明
           </Text>
         </div>
-        <Tag color="blue">DEMO_ONLY 演示预测</Tag>
+        <Tag color="blue">演示预测</Tag>
       </Space>
 
       <Alert
         type="warning"
         showIcon
         message="预测边界与不确定性声明"
-        description={(data?.assumptions || ['DEMO_ONLY 演示模拟，不代表真实医院财务预测。']).join(' ')}
+        description={(data?.assumptions || ['演示模拟，不代表真实医院财务预测。']).join(' ')}
       />
 
       <Card variant="borderless">

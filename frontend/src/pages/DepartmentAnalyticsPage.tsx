@@ -411,7 +411,7 @@ export const DepartmentAnalyticsPage: React.FC = () => {
                       </Row>
 
                       {detail.expense_decomposition.length > 0 && (
-                        <Card title="费用大类变化拆解表（当月 vs 上月）" size="small">
+                        <Card title="费用大类变化拆解表（当月对比上月）" size="small">
                           <Table
                             rowKey="category"
                             size="small"

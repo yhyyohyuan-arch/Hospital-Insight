@@ -21,6 +21,10 @@ from app.modules.data_processing.excel_service import (
     generate_excel_template,
     inspect_upload_file,
 )
+from app.modules.data_processing.qwen_router_service import (
+    get_qwen_status,
+    smart_inspect_upload_file,
+)
 from app.modules.data_processing.seed_demo import seed_demo_data
 
 router = APIRouter(prefix="/api/v1/data-center", tags=["数据中心"])
@@ -121,17 +125,24 @@ def download_template(
     )
 
 
+@router.get("/qwen-status")
+def qwen_router_status(
+    _user: User = Depends(require_roles("super_admin", "ops_manager")),
+):
+    return get_qwen_status()
+
+
 @router.post("/upload/inspect")
 async def upload_inspect(
-    import_type: str = Form(...),
+    import_type: str = Form("auto"),
     file: UploadFile = File(...),
     _user: User = Depends(require_roles("super_admin", "ops_manager")),
 ):
-    if import_type not in ("ops", "drg", "fee"):
-        raise HTTPException(status_code=400, detail="导入类型仅支持 ops / drg / fee")
+    if import_type not in ("auto", "ops", "drg", "fee"):
+        raise HTTPException(status_code=400, detail="导入类型仅支持 auto / ops / drg / fee")
     content = await file.read()
     try:
-        return inspect_upload_file(content, file.filename or "upload.xlsx", import_type)
+        return smart_inspect_upload_file(content, file.filename or "upload.xlsx", requested_type=import_type)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"文件解析失败：{exc}")
 
@@ -140,6 +151,7 @@ async def upload_inspect(
 async def upload_commit(
     import_type: str = Form(...),
     column_mapping_json: str = Form(...),
+    sheet_name: Optional[str] = Form(default=None),
     file: UploadFile = File(...),
     current_user: User = Depends(require_roles("super_admin", "ops_manager")),
     db: Session = Depends(get_db),
@@ -158,6 +170,7 @@ async def upload_commit(
         import_type=import_type,
         column_mapping=mapping,
         username=current_user.username,
+        sheet_name=sheet_name,
     )
     write_audit_log(db, current_user, "upload_excel", f"batch:{result['batch_code']}", result)
     return result

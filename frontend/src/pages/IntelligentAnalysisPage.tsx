@@ -14,6 +14,7 @@ import {
 import { RocketOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
+import { tLabel } from '../utils/zhLabels';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -71,7 +72,7 @@ export const IntelligentAnalysisPage: React.FC = () => {
             规则化异常识别 · 标准化 AnalysisResult 与 EvidenceRecord 证据链 · 受约束智能解释
           </Text>
         </div>
-        <Tag color="blue">DEMO_ONLY</Tag>
+        <Tag color="blue">仅演示环境</Tag>
       </Space>
 
       {error && <Alert type="error" showIcon message={error} />}
@@ -86,14 +87,14 @@ export const IntelligentAnalysisPage: React.FC = () => {
             pagination={{ pageSize: 8 }}
             columns={[
               { title: '分析标题', dataIndex: 'title', key: 'title' },
-              { title: '分析类型', dataIndex: 'analysis_type', key: 'analysis_type', render: (v) => <Tag>{v}</Tag> },
+              { title: '分析类型', dataIndex: 'analysis_type', key: 'analysis_type', render: (v) => <Tag>{tLabel(v)}</Tag> },
               { title: '统计周期', dataIndex: 'analysis_period', key: 'analysis_period' },
               { title: '摘要', dataIndex: 'summary', key: 'summary' },
               {
                 title: '状态',
                 dataIndex: 'result_status',
                 key: 'result_status',
-                render: (v) => <Tag color={v === 'available' ? 'green' : 'orange'}>{v}</Tag>,
+                render: (v) => <Tag color={v === 'available' ? 'green' : 'orange'}>{tLabel(v)}</Tag>,
               },
               {
                 title: '操作',
@@ -134,23 +135,23 @@ export const IntelligentAnalysisPage: React.FC = () => {
                 }
               />
               <Descriptions bordered size="small" column={2}>
-                <Descriptions.Item label="分析 ID">{detail.analysis.analysis_id}</Descriptions.Item>
+                <Descriptions.Item label="分析编号">{detail.analysis.analysis_id}</Descriptions.Item>
                 <Descriptions.Item label="统计周期">{detail.analysis.analysis_period}</Descriptions.Item>
-                <Descriptions.Item label="科室范围">{detail.analysis.department_scope}</Descriptions.Item>
-                <Descriptions.Item label="数据质量">{detail.analysis.data_quality_status}</Descriptions.Item>
+                <Descriptions.Item label="科室范围">{tLabel(detail.analysis.department_scope)}</Descriptions.Item>
+                <Descriptions.Item label="数据质量">{tLabel(detail.analysis.data_quality_status)}</Descriptions.Item>
               </Descriptions>
-              <Card size="small" title="关联证据链（EvidenceRecord）">
+              <Card size="small" title="关联证据链">
                 <Table
                   size="small"
                   rowKey="evidence_id"
                   pagination={false}
                   dataSource={detail.evidences || []}
                   columns={[
-                    { title: '指标', dataIndex: 'metric_id', key: 'metric_id' },
+                    { title: '指标', dataIndex: 'metric_id', key: 'metric_id', render: (v) => tLabel(v) },
                     { title: '当前值', dataIndex: 'observed_value', key: 'observed_value' },
                     { title: '对照值', dataIndex: 'reference_value', key: 'reference_value' },
                     { title: '变化率', dataIndex: 'delta_ratio', key: 'delta_ratio' },
-                    { title: '置信度', dataIndex: 'confidence', key: 'confidence', render: (v) => <Tag>{v}</Tag> },
+                    { title: '置信度', dataIndex: 'confidence', key: 'confidence', render: (v) => <Tag>{tLabel(v)}</Tag> },
                   ]}
                 />
               </Card>

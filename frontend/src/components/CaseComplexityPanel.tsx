@@ -101,7 +101,7 @@ export const CaseComplexityPanel: React.FC<CaseComplexityPanelProps> = ({
         <Alert
           type="warning"
           showIcon
-          message={`${data?.business_name || '病例复杂程度特征分层（演示规则）'} · ${data?.complexity_rule_version || 'demo_complexity_v1.1'} · ${data?.policy_status || 'DEMO_ONLY'}`}
+          message={`${data?.business_name || '病例复杂程度特征分层（演示规则）'} · ${data?.complexity_rule_version || '演示规则 v1.1'} · 仅演示环境`}
           description="本模块为基于模拟数据的确定性特征归类，不构成临床风险评分，也不代表已经完成风险调整。不得把复杂程度高直接解释为医疗质量差、医疗行为异常或不合理收费。"
         />
 

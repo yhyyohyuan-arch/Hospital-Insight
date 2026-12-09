@@ -294,7 +294,7 @@ export const OverviewPage: React.FC = () => {
                   </Title>
                   {data?.data_quality?.is_demo_included && (
                     <Tag style={{ borderRadius: 20, background: '#fff7e6', color: '#d46b08', border: '1px solid #ffd591' }}>
-                      DEMO 模拟数据
+                      演示模拟数据
                     </Tag>
                   )}
                 </Space>

@@ -18,6 +18,7 @@ import {
 } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { api } from '../services/api';
+import { tLabel } from '../utils/zhLabels';
 
 const { Title, Text } = Typography;
 
@@ -67,7 +68,7 @@ export const TargetsBudgetPage: React.FC = () => {
           </Text>
         </div>
         <Space>
-          <Tag color="blue">DEMO_ONLY 模拟预算</Tag>
+          <Tag color="blue">演示模拟预算</Tag>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>
             新增目标
           </Button>
@@ -78,7 +79,7 @@ export const TargetsBudgetPage: React.FC = () => {
         type="info"
         showIcon
         message="预算数据边界声明"
-        description="当前预算与经营目标均为 DEMO_ONLY 模拟数据，用于演示目标分解与偏差追踪，不代表真实医院财务预算。"
+        description="当前预算与经营目标均为演示模拟数据，用于演示目标分解与偏差追踪，不代表真实医院财务预算。"
       />
 
       <Card variant="borderless">
@@ -91,8 +92,8 @@ export const TargetsBudgetPage: React.FC = () => {
             pagination={false}
             columns={[
               { title: '目标编码', dataIndex: 'target_code', key: 'code' },
-              { title: '周期', key: 'p', render: (_, r) => <Tag>{r.period_type} / {r.period_label}</Tag> },
-              { title: '指标 ID', dataIndex: 'metric_id', key: 'metric_id' },
+              { title: '周期', key: 'p', render: (_, r) => <Tag>{tLabel(r.period_type)} / {r.period_label}</Tag> },
+              { title: '指标名称', dataIndex: 'metric_id', key: 'metric_id', render: (v: string) => <Tag>{tLabel(v)}</Tag> },
               { title: '目标值', key: 'tgt', render: (_, r) => `${r.target_value} ${r.unit}` },
               { title: '实际值', key: 'act', render: (_, r) => r.actual_value ? `${r.actual_value} ${r.unit}` : '-' },
               { title: '偏差', dataIndex: 'variance', key: 'var', render: (v) => v ?? '-' },
@@ -119,9 +120,9 @@ export const TargetsBudgetPage: React.FC = () => {
           <Form.Item name="metric_id" label="指标" initialValue="hosp_medical_revenue" rules={[{ required: true }]}>
             <Select
               options={[
-                { label: 'hosp_medical_revenue (医疗收入)', value: 'hosp_medical_revenue' },
-                { label: 'hosp_operating_balance (业务结余)', value: 'hosp_operating_balance' },
-                { label: 'hosp_outpatient_visits (门急诊人次)', value: 'hosp_outpatient_visits' },
+                { label: '医疗收入', value: 'hosp_medical_revenue' },
+                { label: '医疗业务结余', value: 'hosp_operating_balance' },
+                { label: '门急诊人次', value: 'hosp_outpatient_visits' },
               ]}
             />
           </Form.Item>

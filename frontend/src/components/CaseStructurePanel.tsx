@@ -170,7 +170,7 @@ export const CaseStructurePanel: React.FC<CaseStructurePanelProps> = ({
         <Alert
           type="warning"
           showIcon
-          message={`病例结构全景（Task 04.2.1 · ${data?.grouping_scheme || 'CHS-DRG 2.0'} · ${data?.policy_status || 'DEMO_ONLY'}）`}
+          message={`病例结构全景（${data?.grouping_scheme || 'CHS-DRG 2.0'} · 仅演示环境）`}
           description={data?.policy_disclaimer || '当前仅展示病例结构客观分布，未执行复杂程度特征分层或临床风险调整。'}
         />
 

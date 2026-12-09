@@ -27,6 +27,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import { api } from '../services/api';
+import { tLabel } from '../utils/zhLabels';
 
 const { Title, Text } = Typography;
 const { Dragger } = Upload;
@@ -189,7 +190,7 @@ export const DrgMigrationPage: React.FC = () => {
               官方文件原文留存与解析 · 10类实体结构化差异比对 · 医院影响模拟与统一整改闭环
             </Text>
           </div>
-          <Tag color="cyan">DEMO_ONLY · 模拟测算非真实结算</Tag>
+          <Tag color="cyan">仅演示环境 · 模拟测算非真实结算</Tag>
         </div>
       </Card>
 
@@ -242,7 +243,7 @@ export const DrgMigrationPage: React.FC = () => {
                             columns={[
                               { title: '文件名', dataIndex: 'filename' },
                               { title: '格式', dataIndex: 'file_ext', width: 70, render: (v) => <Tag>{v.toUpperCase()}</Tag> },
-                              { title: '解析状态', dataIndex: 'parse_status', width: 100, render: (v) => <Tag color={v === 'parsed' ? 'green' : 'red'}>{v}</Tag> },
+                              { title: '解析状态', dataIndex: 'parse_status', width: 100, render: (v) => <Tag color={v === 'parsed' ? 'green' : 'red'}>{tLabel(v)}</Tag> },
                               { title: '提取条目', dataIndex: 'parsed_item_count', width: 90 },
                               { title: '错误信息', dataIndex: 'parse_error', render: (v) => v || '-' },
                               {
@@ -262,7 +263,7 @@ export const DrgMigrationPage: React.FC = () => {
                         { title: '版本编号', dataIndex: 'version_code', width: 150 },
                         { title: '版本名称', dataIndex: 'version_name' },
                         { title: '发布/生效', render: (_, r) => `${r.published_date} / ${r.effective_date}`, width: 180 },
-                        { title: '审核状态', dataIndex: 'review_status', width: 110, render: (v) => <Tag color={v === 'approved' ? 'green' : 'gold'}>{v}</Tag> },
+                        { title: '审核状态', dataIndex: 'review_status', width: 110, render: (v) => <Tag color={v === 'approved' ? 'green' : 'gold'}>{tLabel(v)}</Tag> },
                         {
                           title: '操作',
                           width: 110,
@@ -328,7 +329,7 @@ export const DrgMigrationPage: React.FC = () => {
                     scroll={{ x: 960 }}
                     pagination={{ pageSize: 10 }}
                     columns={[
-                      { title: '实体类别', dataIndex: 'entity_category', width: 130, render: (v) => <Tag>{v}</Tag> },
+                      { title: '实体类别', dataIndex: 'entity_category', width: 130, render: (v) => <Tag>{tLabel(v)}</Tag> },
                       { title: '编码', dataIndex: 'item_code', width: 120 },
                       { title: '名称', dataIndex: 'item_name', width: 200 },
                       { title: '差异类型', dataIndex: 'diff_type', width: 120, render: (v) => <Tag color={DIFF_TAG[v]?.color}>{DIFF_TAG[v]?.text || v}</Tag> },
@@ -375,11 +376,11 @@ export const DrgMigrationPage: React.FC = () => {
                     pagination={{ pageSize: 8 }}
                     columns={[
                       { title: '任务编号', dataIndex: 'task_code', width: 120 },
-                      { title: '来源', dataIndex: 'source_type', width: 130, render: (v) => <Tag>{v}</Tag> },
+                      { title: '来源', dataIndex: 'source_type', width: 130, render: (v) => <Tag>{tLabel(v)}</Tag> },
                       { title: '整改标题', dataIndex: 'title', width: 220 },
                       { title: '责任科室/人', render: (_, r) => `${r.department_name} / ${r.owner_name}`, width: 150 },
                       { title: '截止日期', dataIndex: 'due_date', width: 110 },
-                      { title: '验证状态', dataIndex: 'verification_status', width: 130, render: (v) => <Tag color={v === 'verified_effective' ? 'green' : 'blue'}>{v}</Tag> },
+                      { title: '验证状态', dataIndex: 'verification_status', width: 130, render: (v) => <Tag color={v === 'verified_effective' ? 'green' : 'blue'}>{tLabel(v)}</Tag> },
                       { title: '操作', width: 100, render: (_, r) => <Button size="small" type="link" onClick={() => setVerifyTask(r)}>复核验证</Button> },
                     ]}
                   />

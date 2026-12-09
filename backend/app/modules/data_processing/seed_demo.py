@@ -208,6 +208,7 @@ def ensure_base_seed(db: Session) -> dict[str, Department]:
     # Seed 5 RBAC accounts (manual login required; never exposed in frontend UI)
     w2_id = dept_map["外二科"].id
     users_seed = [
+        ("1", "系统管理员", "88888888", "super_admin", None),
         ("admin", "系统管理员", "Admin@2026", "super_admin", None),
         ("dean", "医院院长", "Dean@2026", "dean", None),
         ("ops", "运营主管", "Ops@2026", "ops_manager", None),

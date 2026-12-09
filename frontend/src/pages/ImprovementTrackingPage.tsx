@@ -20,6 +20,7 @@ import {
 import { PlusOutlined } from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
+import { tLabel } from '../utils/zhLabels';
 
 const { Title, Text } = Typography;
 
@@ -115,7 +116,7 @@ export const ImprovementTrackingPage: React.FC = () => {
           </Text>
         </div>
         <Space>
-          <Tag color="blue">DEMO_ONLY · SQLite 持久化</Tag>
+          <Tag color="blue">演示环境 · SQLite 持久化</Tag>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
             新建改进事项
           </Button>
@@ -132,7 +133,7 @@ export const ImprovementTrackingPage: React.FC = () => {
             pagination={{ pageSize: 8 }}
             columns={[
               { title: '改进事项', key: 'title', render: (_, r) => r.case.title },
-              { title: '目标指标', key: 'metric', render: (_, r) => <Tag>{r.case.target_metric_id}</Tag> },
+              { title: '目标指标', key: 'metric', render: (_, r) => <Tag>{tLabel(r.case.target_metric_id)}</Tag> },
               { title: '基线值', key: 'base', render: (_, r) => r.baseline ? `${r.baseline.baseline_value} ${r.baseline.unit}` : '-' },
               { title: '观察次数', dataIndex: 'observation_count', key: 'obs_cnt' },
               {
@@ -140,7 +141,7 @@ export const ImprovementTrackingPage: React.FC = () => {
                 dataIndex: 'latest_effect_status',
                 key: 'effect',
                 render: (v: string | null) =>
-                  v ? <Tag color={EFFECT_COLOR[v] || 'default'}>{v}</Tag> : <Tag>待观察</Tag>,
+                  v ? <Tag color={EFFECT_COLOR[v] || 'default'}>{tLabel(v)}</Tag> : <Tag>待观察</Tag>,
               },
               {
                 title: '操作',
@@ -176,7 +177,7 @@ export const ImprovementTrackingPage: React.FC = () => {
               description="效果评估仅反映观察期与基线期的指标变化，不构成改进措施的因果证明。"
             />
             <Descriptions bordered size="small" column={2}>
-              <Descriptions.Item label="事项 ID">{detail.case.case_id}</Descriptions.Item>
+              <Descriptions.Item label="事项编号">{detail.case.case_id}</Descriptions.Item>
               <Descriptions.Item label="来源分析">{detail.case.source_analysis_id}</Descriptions.Item>
               <Descriptions.Item label="基线窗口">{detail.baseline.window_label}</Descriptions.Item>
               <Descriptions.Item label="基线值">
@@ -198,7 +199,7 @@ export const ImprovementTrackingPage: React.FC = () => {
                     title: '评估状态',
                     dataIndex: 'effect_status',
                     key: 'effect_status',
-                    render: (v: string) => <Tag color={EFFECT_COLOR[v] || 'default'}>{v}</Tag>,
+                    render: (v: string) => <Tag color={EFFECT_COLOR[v] || 'default'}>{tLabel(v)}</Tag>,
                   },
                 ]}
               />
@@ -208,7 +209,7 @@ export const ImprovementTrackingPage: React.FC = () => {
       </Drawer>
 
       <Modal
-        title="新建经营改进事项（DEMO_ONLY）"
+        title="新建经营改进事项（演示环境）"
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         onOk={() => createForm.submit()}

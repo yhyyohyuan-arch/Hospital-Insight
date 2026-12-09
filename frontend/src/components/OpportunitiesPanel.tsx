@@ -106,8 +106,8 @@ export const OpportunitiesPanel: React.FC<OpportunitiesPanelProps> = ({
         <Alert
           type="warning"
           showIcon
-          message={`DRG 经营改善机会识别（Task 04.2.5 · ${data?.policy || 'DEMO_ONLY'} · 只读分析）`}
-          description="DEMO_ONLY：当前仅使用演示数据。本模块用于识别经营分析机会和数据问题，不构成临床判断、绩效评价或因果结论；不自动生成整改任务、不自动执行整改，所有分析结果必须经过人工核验。"
+          message="DRG 经营改善机会识别（演示模式 · 只读分析）"
+          description="演示说明：当前仅使用演示数据。本模块用于识别经营分析机会和数据问题，不构成临床判断、绩效评价或因果结论；不自动生成整改任务、不自动执行整改，所有分析结果必须经过人工核验。"
         />
 
         {/* Request Error State (never disguised as empty) */}
@@ -252,7 +252,7 @@ export const OpportunitiesPanel: React.FC<OpportunitiesPanelProps> = ({
                       <Alert
                         type="info"
                         showIcon
-                        message="15% 仅为 DEMO_ONLY 初始观察阈值；高复杂度比例与负结余为并列事实，不构成因果关系，不用于医生个人绩效评价。"
+                        message="15% 仅为演示环境初始观察阈值；高复杂度比例与负结余为并列事实，不构成因果关系，不用于医生个人绩效评价。"
                       />
                       {bMod.items?.length > 0 ? (
                         <Table
@@ -274,7 +274,7 @@ export const OpportunitiesPanel: React.FC<OpportunitiesPanelProps> = ({
                               align: 'right',
                               render: (v) => <span className="tabular-nums" style={{ color: '#cf1322' }}>{v ?? '—'}</span>,
                             },
-                            { title: '分析状态', render: () => <Tag color="red">high_complexity_pressure</Tag> },
+                            { title: '分析状态', render: () => <Tag color="red">高复杂度压力</Tag> },
                           ]}
                         />
                       ) : (

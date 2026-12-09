@@ -206,10 +206,10 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
                 <Space wrap size={8}>
                   <Title level={4} style={{ margin: 0, color: '#0f2537' }}>
                     <RadarChartOutlined style={{ color: '#0a7e8c', marginRight: 8 }} />
-                    DRG 运营驾驶舱 · DRG Intelligence
+                    DRG 运营驾驶舱 · DRG 智能分析
                   </Title>
                   <Tag style={{ borderRadius: 20, background: '#fff7e6', color: '#d46b08', border: '1px solid #ffd591' }}>
-                    {data?.grouping_scheme || 'CHS-DRG 2.0'} · DEMO_ONLY
+                    {data?.grouping_scheme || 'CHS-DRG 2.0'} · 仅演示环境
                   </Tag>
                 </Space>
                 <Text type="secondary" style={{ fontSize: 12 }}>
@@ -356,7 +356,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
             </Card>
           </Col>
           <Col xs={24} lg={15}>
-            <Card className="meditech-card" title="DRG 病组月度经营趋势（拨付 vs 实际费用 vs 结余比）" size="small">
+            <Card className="meditech-card" title="DRG 病组月度经营趋势（拨付 / 实际费用 / 结余比）" size="small">
               <EChartBox option={trendOption} height={290} />
             </Card>
           </Col>
@@ -669,7 +669,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
               },
               {
                 key: 'case-structure',
-                label: '病例结构全景 (Task 04.2.1)',
+                label: '病例结构全景',
                 children: (
                   <CaseStructurePanel
                     month={month}
@@ -681,7 +681,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
               },
               {
                 key: 'case-complexity',
-                label: '复杂程度特征分层 (Task 04.2.2)',
+                label: '复杂程度特征分层',
                 children: (
                   <CaseComplexityPanel
                     month={month}
@@ -693,7 +693,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
               },
               {
                 key: 'case-comparability',
-                label: '病例可比性与异质性 (Task 04.2.3)',
+                label: '病例可比性与异质性',
                 children: (
                   <CaseComparabilityPanel
                     month={month}
@@ -705,7 +705,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
               },
               {
                 key: 'case-cost-variance',
-                label: '费用差异诊断 (Task 04.2.4)',
+                label: '费用差异诊断',
                 children: (
                   <CaseCostVariancePanel
                     month={month}
@@ -717,7 +717,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
               },
               {
                 key: 'opportunities',
-                label: '经营改善机会识别 (Task 04.2.5)',
+                label: '经营改善机会识别',
                 children: (
                   <OpportunitiesPanel
                     month={month}
@@ -753,7 +753,7 @@ export const DrgIntelligenceCockpitPage: React.FC = () => {
         <Spin spinning={groupLoading}>
           {groupDetail && (
             <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-              <Alert type="warning" showIcon message={`${groupDetail.grouping_scheme} (${groupDetail.policy_status})：${groupDetail.policy_disclaimer}`} />
+              <Alert type="warning" showIcon message={`${groupDetail.grouping_scheme}（仅演示环境）：${groupDetail.policy_disclaimer}`} />
 
               <Descriptions bordered size="small" column={3}>
                 <Descriptions.Item label="DRG 编码">{groupDetail.group.drg_code}</Descriptions.Item>

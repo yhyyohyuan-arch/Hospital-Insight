@@ -18,6 +18,7 @@ import { ArrowRightOutlined, RadarChartOutlined, SafetyCertificateOutlined } fro
 import { useNavigate } from 'react-router-dom';
 import { EChartBox } from '../components/EChartBox';
 import { api } from '../services/api';
+import { tLabel } from '../utils/zhLabels';
 
 const { Title, Text } = Typography;
 
@@ -27,13 +28,33 @@ export const BusinessCockpitPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [month, setMonth] = useState<string | undefined>(undefined);
   const [data, setData] = useState<any>(null);
+  const [recentExternal, setRecentExternal] = useState<{
+    window: string;
+    items: Array<{
+      id: string;
+      source_type: string;
+      event_type: string;
+      title: string;
+      window: string;
+      expected_direction: string;
+      historical_avg_delta_pct: number | null;
+      historical_summary: string;
+      advice: string;
+    }>;
+  } | null>(null);
 
   const load = async (m?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get('/api/v1/analysis/cockpit', { params: m ? { month: m } : {} });
+      const [res, extRes] = await Promise.all([
+        api.get('/api/v1/analysis/cockpit', { params: m ? { month: m } : {} }),
+        api.get('/api/v1/hi31/external-events/recent-week-brief').catch(() => null),
+      ]);
       setData(res.data);
+      if (extRes?.data) {
+        setRecentExternal(extRes.data);
+      }
     } catch (e: any) {
       setError(e?.response?.data?.detail || '加载医院经营驾驶舱失败');
     } finally {
@@ -98,7 +119,7 @@ export const BusinessCockpitPage: React.FC = () => {
         </Col>
         <Col>
           <Space>
-            <Tag color="blue">DEMO_ONLY</Tag>
+            <Tag color="blue">仅演示环境</Tag>
             <Select
               placeholder="选择月份"
               value={month || data.period}
@@ -130,7 +151,7 @@ export const BusinessCockpitPage: React.FC = () => {
                   <Space size={6}>
                     <span>{kpi.metric_name}</span>
                     <Tag color={kpi.data_quality_status === 'complete' ? 'green' : 'orange'}>
-                      {kpi.data_quality_status}
+                      {tLabel(kpi.data_quality_status)}
                     </Tag>
                   </Space>
                 }
@@ -147,6 +168,62 @@ export const BusinessCockpitPage: React.FC = () => {
         ))}
       </Row>
 
+      {recentExternal && recentExternal.items.length > 0 && (
+        <Card
+          title={`近 7 天外部环境与节令波动提示（${recentExternal.window}）`}
+          bordered={false}
+          style={{ boxShadow: '0 2px 8px rgba(15,37,55,0.04)' }}
+          extra={
+            <Button type="link" size="small" onClick={() => navigate('/external-events')}>
+              外部环境关联分析 <ArrowRightOutlined />
+            </Button>
+          }
+        >
+          <Row gutter={[12, 12]}>
+            {recentExternal.items.map((item) => {
+              const dirColor =
+                item.expected_direction === 'up'
+                  ? 'volcano'
+                  : item.expected_direction === 'down'
+                    ? 'blue'
+                    : 'default';
+              const dirText =
+                item.expected_direction === 'up'
+                  ? '预计上升'
+                  : item.expected_direction === 'down'
+                    ? '预计下滑'
+                    : '持续关注';
+              const srcTag =
+                item.source_type === 'seasonal'
+                  ? '节令自动识别'
+                  : item.source_type === 'trace_ingest_v1'
+                    ? 'Trace 推送'
+                    : '外部事件';
+              return (
+                <Col xs={24} md={12} key={item.id}>
+                  <Card
+                    size="small"
+                    style={{ background: '#f9fcfd', border: '1px solid #e6eff4', height: '100%' }}
+                  >
+                    <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                      <Space wrap size={6}>
+                        <Tag color={item.source_type === 'seasonal' ? 'cyan' : 'geekblue'}>{srcTag}</Tag>
+                        <Tag color={dirColor}>{dirText}</Tag>
+                        <Text strong>{item.title}</Text>
+                      </Space>
+                      <Text style={{ fontSize: 12, color: '#0f2537' }}>{item.historical_summary}</Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        管理提示：{item.advice}
+                      </Text>
+                    </Space>
+                  </Card>
+                </Col>
+              );
+            })}
+          </Row>
+        </Card>
+      )}
+
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={16}>
           <Card title="月度医疗收入、费用与业务结余趋势" bordered={false}>
@@ -155,7 +232,7 @@ export const BusinessCockpitPage: React.FC = () => {
         </Col>
         <Col xs={24} lg={8}>
           <Card
-            title="DRG Intelligence 经营摘要"
+            title="DRG 智能经营摘要"
             bordered={false}
             extra={
               <Button type="link" size="small" onClick={() => navigate('/drg-intelligence')}>
@@ -207,7 +284,7 @@ export const BusinessCockpitPage: React.FC = () => {
               title: '数据质量',
               dataIndex: 'data_quality_status',
               key: 'dq',
-              render: (v: string) => <Tag color={v === 'complete' ? 'green' : 'orange'}>{v}</Tag>,
+              render: (v: string) => <Tag color={v === 'complete' ? 'green' : 'orange'}>{tLabel(v)}</Tag>,
             },
             {
               title: '操作',

@@ -331,12 +331,12 @@ export const DrgPage: React.FC = () => {
                 children: (
                   <Row gutter={[16, 16]}>
                     <Col xs={24} lg={10}>
-                      <Card title="医师散点图（例数 vs 结余比）" size="small">
+                      <Card title="医师散点图（例数与结余比）" size="small">
                         <EChartBox option={physicianOption} height={320} />
                       </Card>
                     </Col>
                     <Col xs={24} lg={14}>
-                      <Card title="科室费用结构 vs 全院均值（超标红字标出）" size="small">
+                      <Card title="科室费用结构对比全院均值（超标红字标出）" size="small">
                         <Table
                           rowKey="department_id"
                           size="small"

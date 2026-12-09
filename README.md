@@ -49,24 +49,35 @@ Hospital-Insight/
 
 ---
 
-## 二、Windows PowerShell 快速启动
+## 二、快速启动（任何人克隆后即可完整运行）
 
-### 方式一：一键启动（推荐）
-```powershell
-cd "c:\Users\16736\Desktop\管理\Hospital-Insight"
-.\start-dev.ps1
+### 方式一：Docker Compose 一键启动（推荐，Windows / macOS / Linux 通用）
+```bash
+git clone https://github.com/yhyyohyuan-arch/Hospital-Insight.git
+cd Hospital-Insight
+docker compose up -d --build
 ```
+启动完成后打开浏览器访问：
+- **前端界面**：`http://127.0.0.1:5174`
+- **后端健康检查**：`http://127.0.0.1:8002/health`
+- **后端 OpenAPI 文档**：`http://127.0.0.1:8002/docs`
 
-### 方式二：分步手动启动
+> 可选：如需启用 **Qwen 多工作表智能导入分流**，复制 `.env.example` 为 `.env` 并填入 `QWEN_API_KEY` 后重新执行 `docker compose up -d`。不填密钥也会自动走确定性规则分流。
+
+### 方式二：本地开发启动（零依赖 SQLite）
 **1. 启动后端（端口 `8001`）**
-```powershell
-cd "c:\Users\16736\Desktop\管理\Hospital-Insight\backend"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
+```bash
+cd backend
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
 ```
 
 **2. 启动前端（端口 `5173`）**
-```powershell
-cd "c:\Users\16736\Desktop\管理\Hospital-Insight\frontend"
+```bash
+cd frontend
+npm install
 npm run dev
 ```
 
@@ -74,18 +85,13 @@ npm run dev
 - **后端健康检查**：`http://127.0.0.1:8001/health`
 - **后端 OpenAPI 文档**：`http://127.0.0.1:8001/docs`
 
-### 切换至 PostgreSQL（当 Docker/WSL 或医院原生 PostgreSQL 就绪时）
-1. 复制 `.env.example` 为 `.env`
-2. 取消注释 `DATABASE_URL=postgresql+psycopg://hospital_insight:hospital_insight_dev@127.0.0.1:5432/hospital_insight`
-3. 启动 PostgreSQL：`docker compose up -d`
-4. 重启后端，系统将自动建表并初始化基础字典与 DEMO 数据
-
 ---
 
-## 三、初始手动登录测试账号（登录页严禁暴露，仅记录于此文档）
+## 三、初始登录账号
 
 | 账号 | 密码 | 角色 | 权限与数据范围说明 |
 | --- | --- | --- | --- |
+| `1` | `88888888` | 系统管理员 | 全部模块、用户管理、数据导入、阈值与清洗规则配置 |
 | `admin` | `Admin@2026` | 系统管理员 | 全部模块、用户管理、审计日志、阈值与清洗规则配置 |
 | `dean` | `Dean@2026` | 院长 | 全院所有分析模块只读查看 |
 | `ops` | `Ops@2026` | 运营主管 | 全院数据导入/清洗/映射配置、阈值配置与全院分析 |
@@ -94,9 +100,18 @@ npm run dev
 
 ---
 
-## 四、运行自动化测试
+## 四、核心功能亮点
 
-```powershell
-cd "c:\Users\16736\Desktop\管理\Hospital-Insight"
-.\backend\.venv\Scripts\pytest.exe tests\test_api.py -v
+- **医院经营驾驶舱 & 近 7 天节令/外部环境预警**：全院核心指标、收入/费用/结余趋势，自动识别临近春节返乡出院、春耕/秋收农忙、冬春季流感高发对入院/出院量的历年实测影响。
+- **智能经营分析 / 异常发现 / 多维归因 / 改进追踪 / 预测模拟**：统一可比口径分析、证据链追溯与整改闭环。
+- **DRG 智能分析 / 六步法 / 医保五合理 / DRG 2.0-3.0 对比迁移**：单病例盈亏拆解、费用占比与分组迁移评估。
+- **Qwen 智能多表数据导入**：支持拖拽多工作表医院 Excel（自动识别表头、过滤合计行、自动建档新科室、`万元` 自动换算 `元`），自动分流至经营日报、DRG 结算明细与病例费用明细。
+- **TraceLens 外部事件契约 v1**：独立解耦的 HTTP/JSON 外部事件接收与三层对照关联分析。
+
+---
+
+## 五、运行自动化测试
+
+```bash
+pytest tests/ -q
 ```
