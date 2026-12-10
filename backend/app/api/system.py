@@ -280,3 +280,24 @@ def get_reserved_integrations(_user: User = Depends(get_current_user)):
             "message": "独立科室经营分析专页已预留接口；当前阶段可在“全院经营驾驶舱”与“DRG 运营分析”中按科室筛选查看。",
         },
     }
+
+
+class SmartNavRequest(BaseModel):
+    query: str = ""
+
+
+@router.post("/smart-nav")
+def smart_navigation(
+    payload: SmartNavRequest,
+    current_user: User = Depends(get_current_user),
+):
+    from app.modules.data_processing.qwen_router_service import NAV_CATALOG, resolve_smart_navigation
+
+    perms = set(ROLE_PERMISSIONS.get(current_user.role, []))
+    allowed = {item["route"] for item in NAV_CATALOG}
+    if "data_center:read" not in perms:
+        allowed.discard("/data-center")
+        allowed.discard("/quick-upload")
+    if "settings:read" not in perms and "users:manage" not in perms:
+        allowed.discard("/system")
+    return resolve_smart_navigation(payload.query, allowed_routes=allowed)
