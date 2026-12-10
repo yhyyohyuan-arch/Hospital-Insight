@@ -12,20 +12,20 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import Base, get_db
 from app.main import app
+from app.modules.data_processing.seed_demo import seed_demo_data
 from app.modules.hi2_models import seed_hi2_foundation
 
 
 @pytest.fixture()
 def isolated_client(tmp_path: Path):
-    """Provide a TestClient backed by an isolated SQLite copy so data/hospital_insight.db stays clean."""
-    src_db = Path(__file__).resolve().parents[1] / "data" / "hospital_insight.db"
+    """Provide a TestClient backed by a fresh self-contained SQLite DB seeded with demo foundation."""
     temp_db = tmp_path / "hi2_test.db"
-    shutil.copy2(src_db, temp_db)
     engine = create_engine(f"sqlite:///{temp_db}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
     TempSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     db_init = TempSession()
     try:
+        seed_demo_data(db_init, reset=True)
         seed_hi2_foundation(db_init)
     finally:
         db_init.close()

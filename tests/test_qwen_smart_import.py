@@ -160,43 +160,81 @@ def _make_multisheet_hospital_workbook(dept_name: str = "全新测试心血管�
 
 def test_multisheet_banner_workbook_auto_route_and_commit(monkeypatch):
     import uuid
+    from app.core.database import SessionLocal
+    from app.models.tables import DailyOperationalRecord, DataBatch, Department, DrgCase
+    from app.modules.drg_intelligence.models import (
+        DrgIntelCase,
+        DrgIntelCaseGrouping,
+        DrgIntelClinicalProfile,
+        DrgIntelGroup,
+        DrgIntelSettlement,
+    )
 
     monkeypatch.setattr(settings, "QWEN_API_KEY", "")
-    wb_bytes = _make_multisheet_hospital_workbook(f"全新测试心血管科_{uuid.uuid4().hex[:6]}")
-    with TestClient(app) as client:
-        tok = client.post("/api/v1/auth/login", json={"username": "admin", "password": "Admin@2026"}).json()["access_token"]
-        h = {"Authorization": f"Bearer {tok}"}
+    test_dept_name = f"全新测试心血管科_{uuid.uuid4().hex[:6]}"
+    wb_bytes = _make_multisheet_hospital_workbook(test_dept_name)
+    created_batch_ids: list[int] = []
+    try:
+        with TestClient(app) as client:
+            tok = client.post("/api/v1/auth/login", json={"username": "admin", "password": "Admin@2026"}).json()["access_token"]
+            h = {"Authorization": f"Bearer {tok}"}
 
-        r_ins = client.post(
-            "/api/v1/data-center/upload/inspect",
-            headers=h,
-            data={"import_type": "auto"},
-            files={"file": ("全维度运营数据.xlsx", wb_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-        )
-        assert r_ins.status_code == 200, r_ins.text
-        ins = r_ins.json()
-        plans = ins["sheet_plans"]
-        assert len(plans) == 2, plans
-        by_type = {p["import_type"]: p for p in plans}
-        assert "ops" in by_type and "drg" in by_type
-        assert by_type["ops"]["sheet_name"] == "02_月度运营趋势(36个月)"
-        assert by_type["ops"]["total_rows"] == 2  # footer 合计 stripped
-        assert by_type["drg"]["sheet_name"] == "06_住院病例明细(病案首页)"
-
-        # Commit both sheets
-        for plan in plans:
-            r_com = client.post(
-                "/api/v1/data-center/upload/commit",
+            r_ins = client.post(
+                "/api/v1/data-center/upload/inspect",
                 headers=h,
-                data={
-                    "import_type": plan["import_type"],
-                    "column_mapping_json": json.dumps(plan["auto_mapping"], ensure_ascii=False),
-                    "sheet_name": plan["sheet_name"],
-                },
+                data={"import_type": "auto"},
                 files={"file": ("全维度运营数据.xlsx", wb_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
             )
-            assert r_com.status_code == 200, r_com.text
-            com = r_com.json()
-            assert com["inserted_rows"] == plan["total_rows"]
-            if plan["import_type"] == "drg":
-                assert com["created_departments"] >= 1
+            assert r_ins.status_code == 200, r_ins.text
+            ins = r_ins.json()
+            plans = ins["sheet_plans"]
+            assert len(plans) == 2, plans
+            by_type = {p["import_type"]: p for p in plans}
+            assert "ops" in by_type and "drg" in by_type
+            assert by_type["ops"]["sheet_name"] == "02_月度运营趋势(36个月)"
+            assert by_type["ops"]["total_rows"] == 2  # footer 合计 stripped
+            assert by_type["drg"]["sheet_name"] == "06_住院病例明细(病案首页)"
+
+            # Commit both sheets
+            for plan in plans:
+                r_com = client.post(
+                    "/api/v1/data-center/upload/commit",
+                    headers=h,
+                    data={
+                        "import_type": plan["import_type"],
+                        "column_mapping_json": json.dumps(plan["auto_mapping"], ensure_ascii=False),
+                        "sheet_name": plan["sheet_name"],
+                    },
+                    files={"file": ("全维度运营数据.xlsx", wb_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                )
+                assert r_com.status_code == 200, r_com.text
+                com = r_com.json()
+                created_batch_ids.append(com["batch_id"])
+                assert com["inserted_rows"] == plan["total_rows"]
+                if plan["import_type"] == "drg":
+                    assert com["created_departments"] >= 1
+    finally:
+        # Clean up test-inserted rows in FK-safe order so downstream seeded-count tests remain isolated
+        from app.models.tables import DataQualityRecord
+
+        db = SessionLocal()
+        try:
+            ic = db.query(DrgIntelCase).filter(DrgIntelCase.case_no == "QH20250001").first()
+            if ic:
+                db.query(DrgIntelCaseGrouping).filter(DrgIntelCaseGrouping.case_id == ic.id).delete()
+                db.query(DrgIntelSettlement).filter(DrgIntelSettlement.case_id == ic.id).delete()
+                db.query(DrgIntelClinicalProfile).filter(DrgIntelClinicalProfile.case_id == ic.id).delete()
+                db.delete(ic)
+                db.flush()
+            db.query(DrgIntelGroup).filter(DrgIntelGroup.drg_code == "FM19").delete()
+            if created_batch_ids:
+                db.query(DataQualityRecord).filter(DataQualityRecord.batch_id.in_(created_batch_ids)).delete(synchronize_session=False)
+                db.query(DailyOperationalRecord).filter(DailyOperationalRecord.batch_id.in_(created_batch_ids)).delete(synchronize_session=False)
+                db.query(DrgCase).filter(DrgCase.batch_id.in_(created_batch_ids)).delete(synchronize_session=False)
+                db.flush()
+                db.query(DataBatch).filter(DataBatch.id.in_(created_batch_ids)).delete(synchronize_session=False)
+            db.flush()
+            db.query(Department).filter(Department.name.in_([test_dept_name, "全院汇总"])).delete(synchronize_session=False)
+            db.commit()
+        finally:
+            db.close()

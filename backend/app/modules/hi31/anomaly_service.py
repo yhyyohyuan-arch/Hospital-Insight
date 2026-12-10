@@ -299,10 +299,11 @@ class AnomalyService:
         if to_status == "open" and not reason.strip():
             raise ValueError("重新打开异常事件必须填写 reopen_reason")
 
+        prev_status = row.status
         now_utc = datetime.now(timezone.utc)
         trail = json.loads(row.audit_trail_json or "[]")
         entry = {
-            "from_status": row.status,
+            "from_status": prev_status,
             "to_status": to_status,
             "actor": actor,
             "triggered_by": "system" if to_status == "auto_resolved" else "user",
@@ -314,17 +315,31 @@ class AnomalyService:
         }
         trail.append(entry)  # Strictly Append-Only
 
-        row.status = to_status
-        row.audit_trail_json = json.dumps(trail, ensure_ascii=False)
-        row.reviewed_by = actor
+        update_vals: Dict[str, Any] = {
+            "status": to_status,
+            "audit_trail_json": json.dumps(trail, ensure_ascii=False),
+            "reviewed_by": actor,
+            "updated_at": now_utc,
+        }
         if reason:
-            row.review_note = reason
+            update_vals["review_note"] = reason
         if to_status in ("resolved", "auto_resolved"):
-            row.resolved_at = now_utc
+            update_vals["resolved_at"] = now_utc
         elif to_status == "open":
-            row.resolved_at = None
-        row.updated_at = now_utc
+            update_vals["resolved_at"] = None
+
+        # Atomic CAS update: prevents lost updates on both SQLite and PostgreSQL
+        updated = (
+            self.db.query(Hi31AnomalyEvent)
+            .filter(Hi31AnomalyEvent.id == anomaly_id, Hi31AnomalyEvent.status == prev_status)
+            .update(update_vals, synchronize_session=False)
+        )
+        if updated != 1:
+            self.db.rollback()
+            raise AnomalyTransitionConflictError(
+                f"Concurrent status conflict: anomaly {anomaly_id} already transitioned from '{prev_status}'"
+            )
 
         self.db.commit()
-        self.db.refresh(row)
-        return row
+        self.db.expire_all()
+        return self.db.query(Hi31AnomalyEvent).filter(Hi31AnomalyEvent.id == anomaly_id).first()
