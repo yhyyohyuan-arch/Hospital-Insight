@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AuditOutlined } from '@ant-design/icons';
+import { AuditOutlined, DownloadOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { formatNum, negativeStyle } from '../utils/format';
+import { exportToCsv } from '../utils/exportCsv';
 
 const { Title, Text } = Typography;
 
@@ -128,7 +129,38 @@ export const InsuranceAuditPage: React.FC = () => {
           </Col>
         </Row>
 
-        <Card title="病例核查清单（点击病案号查看五合理逐项证据）" size="small">
+        <Card
+          title="病例核查清单（点击病案号查看五合理逐项证据）"
+          size="small"
+          extra={
+            <Button
+              size="small"
+              icon={<DownloadOutlined />}
+              disabled={!data?.cases?.length}
+              onClick={() =>
+                exportToCsv(
+                  '医保五合理核查清单.csv',
+                  [
+                    { key: 'case_no', label: '病案号' },
+                    { key: 'department_name', label: '科室' },
+                    { key: 'physician_name', label: '住院医师' },
+                    { key: 'drg_code', label: 'DRG组代码' },
+                    { key: 'drg_name', label: 'DRG组名称' },
+                    { key: 'los_days', label: '住院天数' },
+                    { key: 'total_cost', label: '总费用(元)' },
+                    { key: 'profit_loss', label: 'DRG盈亏(元)' },
+                    { key: 'overall_level', label: '综合风险评级' },
+                    { key: 'explicit_anomaly_count', label: '明确异常项数' },
+                    { key: 'suspected_risk_count', label: '疑似风险项数' },
+                  ],
+                  data?.cases || []
+                )
+              }
+            >
+              导出 CSV
+            </Button>
+          }
+        >
           <Table
             rowKey="case_no"
             size="small"

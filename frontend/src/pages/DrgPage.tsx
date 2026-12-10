@@ -16,10 +16,12 @@ import {
   Tag,
   Typography,
 } from 'antd';
+import { DownloadOutlined } from '@ant-design/icons';
 import { EChartBox } from '../components/EChartBox';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import { formatMoney, formatNum, negativeStyle } from '../utils/format';
+import { exportToCsv } from '../utils/exportCsv';
 
 const { Title, Text } = Typography;
 
@@ -393,7 +395,35 @@ export const DrgPage: React.FC = () => {
                 key: 'cases',
                 label: '⑤ 全量病案明细追溯',
                 children: (
-                  <Table
+                  <Space direction="vertical" style={{ width: '100%' }}>
+                    <Row justify="end">
+                      <Button
+                        size="small"
+                        icon={<DownloadOutlined />}
+                        disabled={!data?.cases?.length}
+                        onClick={() =>
+                          exportToCsv(
+                            'DRG病案结算明细.csv',
+                            [
+                              { key: 'case_no', label: '病案号' },
+                              { key: 'department_name', label: '科室' },
+                              { key: 'physician_name', label: '住院医师' },
+                              { key: 'drg_code', label: 'DRG组代码' },
+                              { key: 'main_diag_name', label: '主要诊断' },
+                              { key: 'los_days', label: '住院日' },
+                              { key: 'total_cost', label: '总费用(元)' },
+                              { key: 'drg_payable', label: 'DRG拨付(元)' },
+                              { key: 'profit_loss', label: '个人盈亏(元)' },
+                              { key: 'surplus_ratio', label: '结余比(%)' },
+                            ],
+                            data?.cases || []
+                          )
+                        }
+                      >
+                        导出明细 CSV
+                      </Button>
+                    </Row>
+                    <Table
                     rowKey="case_no"
                     size="small"
                     scroll={{ x: 1100 }}
@@ -430,6 +460,7 @@ export const DrgPage: React.FC = () => {
                       },
                     ]}
                   />
+                  </Space>
                 ),
               },
             ]}

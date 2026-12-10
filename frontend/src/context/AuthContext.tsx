@@ -27,12 +27,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [healthError, setHealthError] = useState<boolean>(false);
   const [moneyUnit, setMoneyUnit] = useState<MoneyUnitMode>('wan');
 
-  const refreshHealth = async () => {
+  const refreshHealth = async (retries = 1) => {
     try {
       const res = await api.get<HealthInfo>('/health');
       setHealth(res.data);
       setHealthError(false);
     } catch {
+      if (retries > 0) {
+        setTimeout(() => refreshHealth(retries - 1), 2000);
+        return;
+      }
       setHealth(null);
       setHealthError(true);
     }

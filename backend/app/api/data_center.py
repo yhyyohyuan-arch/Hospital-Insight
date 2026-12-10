@@ -109,6 +109,118 @@ def reset_demo(
     return result
 
 
+@router.delete("/batches/{batch_id}")
+def delete_batch(
+    batch_id: int,
+    current_user: User = Depends(require_roles("super_admin", "ops_manager")),
+    db: Session = Depends(get_db),
+):
+    from app.models.tables import CaseFeeDetail, DailyOperationalRecord, DrgCase
+    from app.modules.drg_intelligence.models import (
+        DrgIntelCase,
+        DrgIntelCaseGrouping,
+        DrgIntelClinicalProfile,
+        DrgIntelSettlement,
+    )
+
+    batch = db.query(DataBatch).filter(DataBatch.id == batch_id).first()
+    if not batch:
+        raise HTTPException(status_code=404, detail="导入批次不存在")
+
+    batch_code = batch.batch_code
+    filename = batch.filename
+
+    # Clean mirrored drg_intel rows created from this batch
+    intel_case_ids = [
+        r[0]
+        for r in db.query(DrgIntelCase.id)
+        .filter(DrgIntelCase.source_dataset == f"excel_drg_batch_{batch_id}")
+        .all()
+    ]
+    if intel_case_ids:
+        db.query(DrgIntelCaseGrouping).filter(DrgIntelCaseGrouping.case_id.in_(intel_case_ids)).delete(synchronize_session=False)
+        db.query(DrgIntelSettlement).filter(DrgIntelSettlement.case_id.in_(intel_case_ids)).delete(synchronize_session=False)
+        db.query(DrgIntelClinicalProfile).filter(DrgIntelClinicalProfile.case_id.in_(intel_case_ids)).delete(synchronize_session=False)
+        db.query(DrgIntelCase).filter(DrgIntelCase.id.in_(intel_case_ids)).delete(synchronize_session=False)
+
+    del_quality = db.query(DataQualityRecord).filter(DataQualityRecord.batch_id == batch_id).delete(synchronize_session=False)
+    del_ops = db.query(DailyOperationalRecord).filter(DailyOperationalRecord.batch_id == batch_id).delete(synchronize_session=False)
+    del_drg = db.query(DrgCase).filter(DrgCase.batch_id == batch_id).delete(synchronize_session=False)
+    del_fee = db.query(CaseFeeDetail).filter(CaseFeeDetail.batch_id == batch_id).delete(synchronize_session=False)
+    db.flush()
+    db.delete(batch)
+    db.commit()
+
+    result = {
+        "deleted": True,
+        "batch_id": batch_id,
+        "batch_code": batch_code,
+        "filename": filename,
+        "deleted_ops": del_ops,
+        "deleted_drg": del_drg,
+        "deleted_fee": del_fee,
+        "deleted_quality": del_quality,
+        "deleted_intel_cases": len(intel_case_ids),
+    }
+    write_audit_log(db, current_user, "delete_data_batch", f"batch:{batch_code}", result)
+    return result
+
+
+@router.post("/data/clear")
+def clear_all_business_data(
+    current_user: User = Depends(require_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    """Clear all imported/demo business tables while preserving user accounts, rules, and dictionaries."""
+    from sqlalchemy import inspect as sa_inspect, text
+    from app.models.tables import Department
+
+    keep_tables = {
+        "users",
+        "hospitals",
+        "departments",
+        "department_alias_mappings",
+        "fee_category_mappings",
+        "indicator_definitions",
+        "drg_intel_expense_categories",
+        "drg_intel_indicator_dict",
+        "drg_intel_analysis_rules",
+        "hi3_compliance_rules",
+        "hi3_drg_policy_versions",
+        "audit_logs",
+        "sqlite_sequence",
+        "alembic_version",
+    }
+    bind = db.get_bind()
+    table_names = sa_inspect(bind).get_table_names()
+    cleared_tables = 0
+    is_sqlite = bind.dialect.name == "sqlite"
+    if is_sqlite:
+        db.execute(text("PRAGMA foreign_keys=OFF"))
+    try:
+        for t in table_names:
+            if t in keep_tables:
+                continue
+            if is_sqlite:
+                db.execute(text(f'DELETE FROM "{t}"'))
+            else:
+                db.execute(text(f'TRUNCATE TABLE "{t}" RESTART IDENTITY CASCADE'))
+            cleared_tables += 1
+        removed_auto_depts = (
+            db.query(Department)
+            .filter(Department.code.like("AUTO_%"))
+            .delete(synchronize_session=False)
+        )
+        db.commit()
+    finally:
+        if is_sqlite:
+            db.execute(text("PRAGMA foreign_keys=ON"))
+
+    result = {"cleared_tables": cleared_tables, "removed_auto_departments": removed_auto_depts}
+    write_audit_log(db, current_user, "clear_all_business_data", "data_center", result)
+    return result
+
+
 @router.get("/templates/{template_type}")
 def download_template(
     template_type: str,

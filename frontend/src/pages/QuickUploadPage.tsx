@@ -4,6 +4,7 @@ import {
   Card,
   Col,
   Empty,
+  Popconfirm,
   message,
   Row,
   Select,
@@ -68,6 +69,7 @@ interface QueueItem {
   autoMapping?: Record<string, string>;
   sheetPlans?: SheetPlan[];
   committedSheets?: CommittedSheetResult[];
+  batchIds?: number[];
   batchCode?: string;
   insertedRows?: number;
   cleanedAliases?: number;
@@ -138,6 +140,7 @@ export const QuickUploadPage: React.FC = () => {
     try {
       if (sheetPlans && sheetPlans.length > 0) {
         const committedSheets: CommittedSheetResult[] = [];
+        const batchIds: number[] = [];
         let totalInserted = 0;
         let totalAliases = 0;
         let totalCreatedDepts = 0;
@@ -151,6 +154,7 @@ export const QuickUploadPage: React.FC = () => {
             headers: { 'Content-Type': 'multipart/form-data' },
             timeout: 120000,
           });
+          if (res.data.batch_id) batchIds.push(Number(res.data.batch_id));
           const ins = Number(res.data.inserted_rows ?? 0);
           const crd = Number(res.data.created_departments ?? 0);
           totalInserted += ins;
@@ -171,6 +175,7 @@ export const QuickUploadPage: React.FC = () => {
               ? {
                   ...q,
                   status: 'committed',
+                  batchIds,
                   batchCode: committedSheets.map((s) => s.batchCode).join(', '),
                   insertedRows: totalInserted,
                   cleanedAliases: totalAliases,
@@ -200,6 +205,7 @@ export const QuickUploadPage: React.FC = () => {
             ? {
                 ...q,
                 status: 'committed',
+                batchIds: res.data.batch_id ? [Number(res.data.batch_id)] : [],
                 batchCode: res.data.batch_code,
                 insertedRows: res.data.inserted_rows,
                 cleanedAliases: res.data.cleaned_department_aliases,
@@ -282,6 +288,20 @@ export const QuickUploadPage: React.FC = () => {
       message.error(`${file.name}: ${err}`);
     }
     return false;
+  };
+
+  const handleUndoCommitted = async (item: QueueItem) => {
+    const ids = item.batchIds || [];
+    if (ids.length === 0) return;
+    try {
+      for (const bid of ids) {
+        await api.delete(`/api/v1/data-center/batches/${bid}`);
+      }
+      setQueue((prev) => prev.filter((q) => q.id !== item.id));
+      message.success(`已撤回并删除「${item.file.name}」入库的全部数据`);
+    } catch (e: any) {
+      message.error(e?.response?.data?.detail || '撤回删除失败');
+    }
   };
 
   const handleCommit = async (item: QueueItem) => {
@@ -386,14 +406,19 @@ export const QuickUploadPage: React.FC = () => {
             variant="borderless"
             title="2. 智能分流与入库记录"
             extra={
-              <Button
-                size="small"
-                icon={<DeleteOutlined />}
-                disabled={queue.length === 0}
-                onClick={() => setQueue([])}
-              >
-                清空列表
-              </Button>
+              <Space>
+                <Button size="small" onClick={() => navigate('/data-center')}>
+                  管理/删除历史导入文件
+                </Button>
+                <Button
+                  size="small"
+                  icon={<DeleteOutlined />}
+                  disabled={queue.length === 0}
+                  onClick={() => setQueue([])}
+                >
+                  清空列表
+                </Button>
+              </Space>
             }
             style={{ height: '100%', boxShadow: '0 2px 10px rgba(15,37,55,0.05)' }}
             styles={{ body: { minHeight: 430, display: 'flex', flexDirection: 'column' } }}
@@ -484,6 +509,19 @@ export const QuickUploadPage: React.FC = () => {
                           >
                             确认入库
                           </Button>
+                        )}
+                        {item.status === 'committed' && item.batchIds && item.batchIds.length > 0 && (
+                          <Popconfirm
+                            title="确认撤回并删除该文件已入库的数据？"
+                            okText="删除"
+                            cancelText="取消"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => handleUndoCommitted(item)}
+                          >
+                            <Button size="small" danger icon={<DeleteOutlined />}>
+                              撤回删除
+                            </Button>
+                          </Popconfirm>
                         )}
                         {item.status === 'committed' && item.targetRoute && (
                           <Button

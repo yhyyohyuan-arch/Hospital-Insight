@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Card, Col, Row, Select, Space, Spin, Statistic, Table, Tabs, Tag, Typography } from 'antd';
-import { BranchesOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, Row, Select, Space, Spin, Statistic, Table, Tabs, Tag, Typography } from 'antd';
+import { BranchesOutlined, DownloadOutlined } from '@ant-design/icons';
 import { api } from '../services/api';
+import { exportToCsv } from '../utils/exportCsv';
 
 const { Title, Text } = Typography;
 
@@ -42,14 +43,41 @@ export const ClinicalPathwayPage: React.FC = () => {
           </div>
         </Col>
         <Col>
-          <Select
-            allowClear
-            placeholder="按科室筛选（默认全院）"
-            style={{ width: 200 }}
-            value={deptId}
-            onChange={setDeptId}
-            options={depts.map((d) => ({ value: d.id, label: d.name }))}
-          />
+          <Space wrap>
+            <Select
+              allowClear
+              placeholder="按科室筛选（默认全院）"
+              style={{ width: 200 }}
+              value={deptId}
+              onChange={setDeptId}
+              options={depts.map((d) => ({ value: d.id, label: d.name }))}
+            />
+            <Button
+              icon={<DownloadOutlined />}
+              disabled={!data?.variance_cases?.length}
+              onClick={() =>
+                exportToCsv(
+                  '临床路径变异病例清单.csv',
+                  [
+                    { key: 'case_no', label: '病案号' },
+                    { key: 'department_name', label: '科室' },
+                    { key: 'drg_code', label: 'DRG组代码' },
+                    { key: 'drg_name', label: 'DRG组名称' },
+                    { key: 'physician_name', label: '住院医师' },
+                    { key: 'los_days', label: '实际住院日' },
+                    { key: 'group_median_los', label: '病组中位住院日' },
+                    { key: 'total_cost', label: '总费用(元)' },
+                    { key: 'group_median_cost', label: '病组中位费用(元)' },
+                    { key: 'profit_loss', label: 'DRG盈亏(元)' },
+                    { key: 'variance_reason', label: '变异原因' },
+                  ],
+                  data?.variance_cases || []
+                )
+              }
+            >
+              导出变异病例 CSV
+            </Button>
+          </Space>
         </Col>
       </Row>
 

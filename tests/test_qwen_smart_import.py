@@ -213,6 +213,13 @@ def test_multisheet_banner_workbook_auto_route_and_commit(monkeypatch):
                 assert com["inserted_rows"] == plan["total_rows"]
                 if plan["import_type"] == "drg":
                     assert com["created_departments"] >= 1
+
+            # Verify newly added batch delete API cleanly removes each imported batch
+            for bid in list(created_batch_ids):
+                r_del = client.delete(f"/api/v1/data-center/batches/{bid}", headers=h)
+                assert r_del.status_code == 200, r_del.text
+                assert r_del.json()["deleted"] is True
+                created_batch_ids.remove(bid)
     finally:
         # Clean up test-inserted rows in FK-safe order so downstream seeded-count tests remain isolated
         from app.models.tables import DataQualityRecord

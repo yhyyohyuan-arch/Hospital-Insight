@@ -121,6 +121,28 @@ export const DataCenterPage: React.FC = () => {
     loadAll();
   };
 
+  const handleClearBusinessData = async () => {
+    try {
+      const res = await api.post('/api/v1/data-center/data/clear');
+      message.success(`已清空 ${res.data.cleared_tables} 张业务表数据（账号与基础字典已保留）`);
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '清空失败');
+    }
+  };
+
+  const handleDeleteBatch = async (batchId: number, filename: string) => {
+    try {
+      const res = await api.delete(`/api/v1/data-center/batches/${batchId}`);
+      const totalDel =
+        (res.data.deleted_ops || 0) + (res.data.deleted_drg || 0) + (res.data.deleted_fee || 0);
+      message.success(`已删除导入文件「${filename}」及关联 ${totalDel} 条业务记录`);
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '删除批次失败');
+    }
+  };
+
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
       <Card size="small">
@@ -135,9 +157,21 @@ export const DataCenterPage: React.FC = () => {
           </Col>
           {canWrite && (
             <Col>
-              <Popconfirm title="确认重置内置演示模拟数据集？" onConfirm={handleResetDemo}>
-                <Button icon={<ReloadOutlined />}>重置演示模拟数据</Button>
-              </Popconfirm>
+              <Space>
+                <Popconfirm
+                  title="确认清空全部业务数据？"
+                  description="将删除所有已导入/演示的经营、DRG与外部事件数据，保留账号与字典规则"
+                  okText="确认清空"
+                  cancelText="取消"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={handleClearBusinessData}
+                >
+                  <Button danger icon={<DeleteOutlined />}>清空全部业务数据</Button>
+                </Popconfirm>
+                <Popconfirm title="确认重置内置演示模拟数据集？" onConfirm={handleResetDemo}>
+                  <Button icon={<ReloadOutlined />}>重置演示模拟数据</Button>
+                </Popconfirm>
+              </Space>
             </Col>
           )}
         </Row>
@@ -253,6 +287,28 @@ export const DataCenterPage: React.FC = () => {
                         },
                         { title: '上传人', dataIndex: 'uploaded_by' },
                         { title: '入库时间', dataIndex: 'created_at', render: (v: string) => v.slice(0, 19).replace('T', ' ') },
+                        ...(canWrite
+                          ? [
+                              {
+                                title: '操作',
+                                width: 100,
+                                render: (_: any, r: any) => (
+                                  <Popconfirm
+                                    title="确认删除该导入文件及批次数据？"
+                                    description={`将级联删除「${r.filename}」入库的全部关联记录`}
+                                    okText="删除"
+                                    cancelText="取消"
+                                    okButtonProps={{ danger: true }}
+                                    onConfirm={() => handleDeleteBatch(r.id, r.filename)}
+                                  >
+                                    <Button size="small" danger icon={<DeleteOutlined />}>
+                                      删除
+                                    </Button>
+                                  </Popconfirm>
+                                ),
+                              },
+                            ]
+                          : []),
                       ]}
                     />
                   </Card>
