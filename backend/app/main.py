@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 from sqlalchemy import text
 
 from app.api import auth, dashboard, data_center, department_analytics, drg, insurance_audit, system, tcm
@@ -93,6 +96,7 @@ app.include_router(reports_router)
 app.include_router(hi3_router)
 app.include_router(hi31_router)
 app.include_router(hi31_stage3_4_router)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.include_router(hi31_trace_ingest_router)
 
 
@@ -116,3 +120,16 @@ def health_check():
         "recommendations_enabled": False,
         "tracelens_connected": settings.TRACELENS_ENABLED,
     }
+
+
+_FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if (_FRONTEND_DIST / "index.html").is_file():
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend_spa(full_path: str):
+        if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
+            raise HTTPException(status_code=404, detail="Not Found")
+        target = (_FRONTEND_DIST / full_path).resolve()
+        if full_path and target.is_file() and _FRONTEND_DIST in target.parents:
+            headers = {"Cache-Control": "public, max-age=31536000, immutable"} if full_path.startswith("assets/") else {}
+            return FileResponse(target, headers=headers)
+        return FileResponse(_FRONTEND_DIST / "index.html", headers={"Cache-Control": "no-cache"})
