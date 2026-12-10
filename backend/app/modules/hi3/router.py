@@ -376,6 +376,40 @@ def list_drg_versions(
     _user: User = Depends(get_current_user),
 ):
     versions = db.query(Hi3DrgPolicyVersion).order_by(Hi3DrgPolicyVersion.id.asc()).all()
+    if not versions:
+        v2 = Hi3DrgPolicyVersion(
+            version_code="CHS-DRG-2.0",
+            version_name="CHS-DRG 2.0 版本",
+            drg_generation="2.0",
+            issuing_authority="国家/统筹区医保局",
+            source_channel="官方文件导入",
+            published_date="2024-07-01",
+            effective_date="2025-01-01",
+            region="本统筹区",
+            applicable_scope="二级及以上定点医疗机构",
+            review_status="draft",
+            is_rules_complete=False,
+            demo_only=False,
+        )
+        v3 = Hi3DrgPolicyVersion(
+            version_code="CHS-DRG-3.0",
+            version_name="CHS-DRG 3.0 版本",
+            drg_generation="3.0",
+            issuing_authority="国家/统筹区医保局",
+            source_channel="官方文件导入",
+            published_date="2026-01-01",
+            effective_date="2026-07-01",
+            region="本统筹区",
+            applicable_scope="二级及以上定点医疗机构",
+            review_status="draft",
+            is_rules_complete=False,
+            demo_only=False,
+        )
+        db.add_all([v2, v3])
+        db.flush()
+        v3.parent_version_id = v2.id
+        db.commit()
+        versions = [v2, v3]
     docs = db.query(Hi3DrgPolicyDocument).order_by(Hi3DrgPolicyDocument.uploaded_at.desc()).all()
     docs_by_ver: dict[int, list[dict[str, Any]]] = {}
     for d in docs:
@@ -507,6 +541,41 @@ def review_drg_document(
     doc.reviewed_by = user.username
     db.commit()
     return {"document_id": doc.id, "review_status": doc.review_status, "reviewed_by": doc.reviewed_by}
+
+
+@router.delete("/api/drg-versions/documents/{document_id}")
+def delete_drg_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    from pathlib import Path
+
+    doc = db.query(Hi3DrgPolicyDocument).filter(Hi3DrgPolicyDocument.id == document_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="DRG 文件不存在")
+    filename = doc.filename
+    stored_path = doc.stored_path
+    removed_items = (
+        db.query(Hi3DrgParsedItem)
+        .filter(Hi3DrgParsedItem.document_id == document_id)
+        .delete(synchronize_session=False)
+    )
+    db.delete(doc)
+    db.commit()
+    if stored_path:
+        try:
+            p = Path(stored_path)
+            if p.is_file():
+                p.unlink()
+        except OSError:
+            pass
+    return {
+        "deleted": True,
+        "document_id": document_id,
+        "filename": filename,
+        "removed_items": removed_items,
+    }
 
 
 # =====================================================================

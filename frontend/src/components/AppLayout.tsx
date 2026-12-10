@@ -54,8 +54,7 @@ export const AppLayout: React.FC = () => {
         ]
       : []),
     { type: 'divider' as const },
-    { key: '/reserved/pathway', icon: <BranchesOutlined />, label: '临床路径（预留）' },
-    { key: '/reserved/reports', icon: <FileTextOutlined />, label: '报告中心（预留）' },
+    { key: '/clinical-pathway', icon: <BranchesOutlined />, label: '临床路径变异监控' },
     ...(hasPermission('settings:read') || hasPermission('users:manage')
       ? [{ key: '/system', icon: <SettingOutlined />, label: '系统管理' }]
       : []),

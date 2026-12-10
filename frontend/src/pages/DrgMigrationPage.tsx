@@ -8,6 +8,7 @@ import {
   Drawer,
   Input,
   Modal,
+  Popconfirm,
   Row,
   Select,
   Space,
@@ -22,6 +23,7 @@ import {
 import {
   CheckCircleOutlined,
   CloudUploadOutlined,
+  DeleteOutlined,
   DiffOutlined,
   FileSyncOutlined,
   ReloadOutlined,
@@ -120,6 +122,16 @@ export const DrgMigrationPage: React.FC = () => {
       loadAll();
     } catch {
       message.error('重试失败');
+    }
+  };
+
+  const handleDeleteDoc = async (docId: number) => {
+    try {
+      const res = await api.delete(`/api/drg-versions/documents/${docId}`);
+      message.success(`已删除「${res.data.filename}」（同步清理 ${res.data.removed_items ?? 0} 条解析条目）`);
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '删除失败');
     }
   };
 
@@ -234,12 +246,14 @@ export const DrgMigrationPage: React.FC = () => {
                       dataSource={versions}
                       pagination={false}
                       expandable={{
+                        defaultExpandAllRows: true,
                         expandedRowRender: (ver) => (
                           <Table
                             size="small"
                             rowKey="id"
                             dataSource={ver.documents || []}
                             pagination={false}
+                            locale={{ emptyText: '该版本暂未上传 DRG 官方文件' }}
                             columns={[
                               { title: '文件名', dataIndex: 'filename' },
                               { title: '格式', dataIndex: 'file_ext', width: 70, render: (v) => <Tag>{v.toUpperCase()}</Tag> },
@@ -248,11 +262,25 @@ export const DrgMigrationPage: React.FC = () => {
                               { title: '错误信息', dataIndex: 'parse_error', render: (v) => v || '-' },
                               {
                                 title: '操作',
-                                width: 100,
+                                width: 160,
                                 render: (_: any, doc: any) => (
-                                  <Button size="small" icon={<ReloadOutlined />} onClick={() => handleRetryDoc(doc.id)}>
-                                    重试
-                                  </Button>
+                                  <Space size={6}>
+                                    <Button size="small" icon={<ReloadOutlined />} onClick={() => handleRetryDoc(doc.id)}>
+                                      重试
+                                    </Button>
+                                    <Popconfirm
+                                      title="确定删除该 DRG 文件？"
+                                      description="将同步移除该文件提取的解析条目"
+                                      okText="删除"
+                                      cancelText="取消"
+                                      okButtonProps={{ danger: true }}
+                                      onConfirm={() => handleDeleteDoc(doc.id)}
+                                    >
+                                      <Button size="small" danger icon={<DeleteOutlined />}>
+                                        删除
+                                      </Button>
+                                    </Popconfirm>
+                                  </Space>
                                 ),
                               },
                             ]}
@@ -392,22 +420,79 @@ export const DrgMigrationPage: React.FC = () => {
       </Card>
 
       <Drawer
-        title={activeDiff ? `差异原文证据定位 - ${activeDiff.item_code}` : ''}
+        title={activeDiff ? `差异原文证据定位 - ${activeDiff.item_code} ${activeDiff.item_name || ''}` : ''}
         open={!!activeDiff}
         onClose={() => setActiveDiff(null)}
-        width={560}
+        width={580}
       >
-        {activeDiff && (
-          <Descriptions bordered column={1} size="small">
-            <Descriptions.Item label="变更摘要">{activeDiff.change_summary}</Descriptions.Item>
-            <Descriptions.Item label="基准版本原文证据">
-              <pre style={{ margin: 0, fontSize: 12, whiteSpace: 'pre-wrap' }}>{JSON.stringify(activeDiff.source_evidence, null, 2)}</pre>
-            </Descriptions.Item>
-            <Descriptions.Item label="目标版本原文证据">
-              <pre style={{ margin: 0, fontSize: 12, whiteSpace: 'pre-wrap' }}>{JSON.stringify(activeDiff.target_evidence, null, 2)}</pre>
-            </Descriptions.Item>
-          </Descriptions>
-        )}
+        {activeDiff && (() => {
+          const renderEvidence = (ev: any, emptyTip: string) => {
+            if (!ev || (typeof ev === 'object' && Object.keys(ev).length === 0)) {
+              return <Text type="secondary">{emptyTip}</Text>;
+            }
+            if (typeof ev === 'string') {
+              return <Text>{ev}</Text>;
+            }
+            const locParts = [
+              ev.page ? `第 ${ev.page} 页` : '',
+              ev.section || '',
+              ev.table_ref ? `定位 ${ev.table_ref}` : '',
+            ].filter(Boolean);
+            return (
+              <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                {ev.document_name && (
+                  <div>
+                    <Text type="secondary">来源文件：</Text>
+                    <Text strong>{ev.document_name}</Text>
+                  </div>
+                )}
+                {locParts.length > 0 && (
+                  <div>
+                    <Text type="secondary">原文位置：</Text>
+                    <Text>{locParts.join(' · ')}</Text>
+                  </div>
+                )}
+                {ev.evidence_text && (
+                  <div
+                    style={{
+                      background: '#f7fbfd',
+                      borderLeft: '3px solid #0a7e8c',
+                      padding: '8px 12px',
+                      borderRadius: 4,
+                      lineHeight: 1.7,
+                      whiteSpace: 'pre-wrap',
+                    }}
+                  >
+                    {ev.evidence_text}
+                  </div>
+                )}
+              </Space>
+            );
+          };
+
+          return (
+            <Descriptions bordered column={1} size="small">
+              <Descriptions.Item label="实体类别">
+                <Tag>{tLabel(activeDiff.entity_category)}</Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="编码 / 名称">
+                {activeDiff.item_code} — {activeDiff.item_name}
+              </Descriptions.Item>
+              <Descriptions.Item label="差异类型">
+                <Tag color={DIFF_TAG[activeDiff.diff_type]?.color}>
+                  {DIFF_TAG[activeDiff.diff_type]?.text || activeDiff.diff_type}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="变更摘要">{activeDiff.change_summary}</Descriptions.Item>
+              <Descriptions.Item label="基准版本原文证据">
+                {renderEvidence(activeDiff.source_evidence, '基准版本未收录该条目')}
+              </Descriptions.Item>
+              <Descriptions.Item label="目标版本原文证据">
+                {renderEvidence(activeDiff.target_evidence, '目标版本未收录或已移除该条目')}
+              </Descriptions.Item>
+            </Descriptions>
+          );
+        })()}
       </Drawer>
 
       <Modal

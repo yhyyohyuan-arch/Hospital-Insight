@@ -115,9 +115,9 @@ def audit_single_case(db: Session, case: DrgCase, group_avg_los: float) -> dict[
     if bed_qty > case.los_days + 1:
         charge_issues.append(f"床位费计费数量（{bed_qty:.2f} 日）大于实际住院天数（{case.los_days} 天）")
         charge_amt += sum(f.amount for f in bed_items)
-    if case.coding_issue:
+    if case.coding_issue and case.coding_issue.strip().lower() not in ("nan", "none", "null"):
         charge_issues.append(f"编码问题：{case.coding_issue}")
-    if case.homepage_issue:
+    if case.homepage_issue and case.homepage_issue.strip().lower() not in ("nan", "none", "null"):
         charge_issues.append(f"首页问题：{case.homepage_issue}")
 
     if charge_issues:
@@ -153,8 +153,8 @@ def audit_single_case(db: Session, case: DrgCase, group_avg_los: float) -> dict[
 
     # 5. 合理住院
     hosp_risks = []
-    if case.admission_count_cleaned > 1:
-        hosp_risks.append(f"本分析周期内同特征患者（同性别/年龄）存在短期多次住院记录（清洗后住院次数={case.admission_count_cleaned}）")
+    if case.admission_count_raw > 1:
+        hosp_risks.append(f"病案首页记录存在多次住院（住院次数={case.admission_count_raw}），需核查是否属于分解住院或合理复诊")
     if group_avg_los > 0 and case.los_days > group_avg_los * 1.5 and case.los_days >= 12:
         hosp_risks.append(f"实际住院天数 {case.los_days} 天，明显高于同 DRG 病组均值（{group_avg_los:.2f} 天）")
     if case.los_days <= 2 and case.total_cost < 1500:

@@ -76,12 +76,38 @@ def _normalize_category(raw: str | None) -> str:
 
 def _extract_items_from_rows(rows: list[dict[str, Any]], default_page: str = "1") -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
+    seen_codes: set[tuple[str, str]] = set()
+    code_keys = ("item_code", "编码", "code", "项目编码", "DRG编码", "DRG组代码", "病组编码", "诊断编码", "手术编码")
+    name_keys = ("item_name", "名称", "name", "项目名称", "DRG名称", "DRG组名称", "病组名称", "诊断名称", "手术名称")
     for idx, r in enumerate(rows, start=1):
-        code = str(r.get("item_code") or r.get("编码") or r.get("code") or "").strip()
-        name = str(r.get("item_name") or r.get("名称") or r.get("name") or "").strip()
+        code = ""
+        for k in code_keys:
+            v = r.get(k)
+            if v is not None and str(v).strip() != "":
+                code = str(v).strip()
+                break
+        name = ""
+        for k in name_keys:
+            v = r.get(k)
+            if v is not None and str(v).strip() != "":
+                name = str(v).strip()
+                break
         if not code or not name:
             continue
-        cat = _normalize_category(str(r.get("entity_category") or r.get("类别") or r.get("category") or "drg_group"))
+        # Skip category divider rows like "11 | (一)一般医疗服务" or non-code headers
+        if code in code_keys or name in name_keys or len(code) < 3:
+            continue
+        raw_cat = r.get("entity_category") or r.get("类别") or r.get("category")
+        if raw_cat:
+            cat = _normalize_category(str(raw_cat))
+        elif "项目编码" in r or "计价单位" in r or "项目内涵" in r:
+            cat = "medical_service"
+        else:
+            cat = "drg_group"
+        key = (cat, code)
+        if key in seen_codes:
+            continue
+        seen_codes.add(key)
         scope = str(r.get("applicable_scope") or r.get("适用范围") or "全院通用").strip()
         attrs_raw = r.get("attributes") or r.get("属性") or {}
         if isinstance(attrs_raw, str):
@@ -93,24 +119,89 @@ def _extract_items_from_rows(rows: list[dict[str, Any]], default_page: str = "1"
             attrs = attrs_raw
         else:
             attrs = {}
-        # Capture extra numeric columns like weight / benchmark_cost
-        for k in ("weight", "benchmark_cost", "payment_rate", "权重", "基准费用"):
+        # Capture extra columns like weight / benchmark_cost / price / unit
+        for k in ("weight", "benchmark_cost", "payment_rate", "权重", "基准费用", "计价单位", "计价\n单位", "除外内容"):
             if r.get(k) not in (None, ""):
-                attrs[k] = r[k]
+                attrs[k.replace("\n", "")] = str(r[k]).strip()[:120]
         items.append(
             {
                 "entity_category": cat,
-                "item_code": code,
-                "item_name": name,
-                "applicable_scope": scope,
+                "item_code": code[:64],
+                "item_name": name[:200],
+                "applicable_scope": scope[:128],
                 "attributes": attrs,
                 "source_page": str(r.get("source_page") or r.get("页码") or default_page),
                 "source_section": str(r.get("source_section") or r.get("章节") or "正文"),
                 "source_table_ref": str(r.get("source_table_ref") or r.get("表格位置") or f"Row {idx}"),
-                "evidence_text": str(r.get("evidence_text") or r.get("原文证据") or f"{code} {name}"),
+                "evidence_text": str(r.get("evidence_text") or r.get("原文证据") or f"{code} {name}")[:300],
             }
         )
     return items
+
+
+_RE_DRG_LINE = re.compile(r"^([A-Z]{2}\d[0-9A-Z])\s+([\u4e00-\u9fff].{1,90})$")
+_RE_ICD10_LINE = re.compile(r"^([A-Z]\d{2}\.[0-9A-Za-z+*]{1,12})\s+([\u4e00-\u9fff].{1,90})$")
+_RE_ICD9_LINE = re.compile(r"^(\d{2}\.\d{2,4}(?:x\d+)?)\s+([\u4e00-\u9fff].{1,90})$")
+_RE_SVC_LINE = re.compile(r"^([A-Z]{3,4}\d{4,6})\s+([\u4e00-\u9fff][\u4e00-\u9fff0-9()（）、/·-]{1,50})")
+
+
+def _is_clean_text(s: str) -> bool:
+    """Reject binary mojibake / control characters."""
+    if not s:
+        return False
+    bad = sum(1 for ch in s if ord(ch) < 32 or (0x80 <= ord(ch) <= 0xFF))
+    return bad == 0
+
+
+def _extract_official_pdf_lines(
+    page_text: str,
+    page_no: int,
+    seen: set[tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """Extract real Chinese DRG groups, ICD-10/ICD-9 codes, and medical service items from PDF page text."""
+    out: list[dict[str, Any]] = []
+    for line_no, raw in enumerate(page_text.splitlines(), start=1):
+        line = re.sub(r"\s+", " ", raw).strip()
+        if len(line) < 5 or "……" in line or "...." in line:
+            continue
+        cat: str | None = None
+        code = ""
+        name = ""
+        m = _RE_DRG_LINE.match(line)
+        if m:
+            cat, code, name = "drg_group", m.group(1), m.group(2).strip()
+        else:
+            m = _RE_SVC_LINE.match(line)
+            if m:
+                cat, code, name = "medical_service", m.group(1), m.group(2).strip()
+            else:
+                m = _RE_ICD10_LINE.match(line)
+                if m:
+                    cat, code, name = "diagnosis_code", m.group(1), m.group(2).strip()
+                else:
+                    m = _RE_ICD9_LINE.match(line)
+                    if m:
+                        cat, code, name = "procedure_code", m.group(1), m.group(2).strip()
+        if not cat or not _is_clean_text(code) or not _is_clean_text(name):
+            continue
+        key = (cat, code)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(
+            {
+                "entity_category": cat,
+                "item_code": code[:64],
+                "item_name": name[:200],
+                "applicable_scope": "全院通用",
+                "attributes": {},
+                "source_page": str(page_no),
+                "source_section": "PDF官方目录",
+                "source_table_ref": f"P{page_no}-L{line_no}",
+                "evidence_text": line[:300],
+            }
+        )
+    return out
 
 
 def _parse_text_lines(text: str, default_section: str = "正文") -> list[dict[str, Any]]:
@@ -163,16 +254,24 @@ def parse_document_bytes(file_ext: str, content: bytes) -> list[dict[str, Any]]:
         return items
 
     if ext == "xlsx":
-        wb = load_workbook(io.BytesIO(content), data_only=True)
+        wb = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
         ws = wb.active
         rows_iter = list(ws.iter_rows(values_only=True))
         if len(rows_iter) < 2:
             raise ValueError("XLSX 文件为空或缺少数据行")
-        headers = [str(h or "").strip() for h in rows_iter[0]]
-        dict_rows = [dict(zip(headers, r)) for r in rows_iter[1:] if any(v is not None for v in r)]
+        # Auto-detect header row in first 10 rows (handles title/banner rows before real headers)
+        hdr_idx = 0
+        header_hints = ("item_code", "编码", "项目编码", "DRG编码", "名称", "项目名称", "DRG名称")
+        for i, row in enumerate(rows_iter[:10]):
+            cells = [str(c or "").strip() for c in row]
+            if any(any(h in cell for h in header_hints) for cell in cells):
+                hdr_idx = i
+                break
+        headers = [str(h or "").strip() for h in rows_iter[hdr_idx]]
+        dict_rows = [dict(zip(headers, r)) for r in rows_iter[hdr_idx + 1:] if any(v is not None for v in r)]
         items = _extract_items_from_rows(dict_rows)
         if not items:
-            raise ValueError("XLSX 文件未识别到有效结构化条目")
+            raise ValueError("XLSX 文件未识别到有效结构化条目（需包含 编码/项目编码 与 名称/项目名称 列）")
         return items
 
     if ext == "docx":
@@ -192,13 +291,47 @@ def parse_document_bytes(file_ext: str, content: bytes) -> list[dict[str, Any]]:
     if ext == "pdf":
         if not content.startswith(b"%PDF"):
             raise ValueError("无效的 PDF 文件头（非标准 %PDF 文件）")
-        # Lightweight deterministic PDF text extraction from parenthesized text strings or UTF-8 text blocks
-        decoded = content.decode("latin-1", errors="ignore")
-        chunks = re.findall(r"\(([^()]{4,500})\)", decoded)
-        text = "\n".join(chunks)
-        items = _parse_text_lines(text, default_section="PDF正文")
+        items: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        # 1. Real PDF text extraction via pypdf (decompresses FlateDecode/CMap properly, zero mojibake)
+        pypdf_ok = False
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(content))
+            pypdf_ok = True
+            # Scan up to 250 pages / 3,000 items to keep interactive uploads responsive on 1800+ page specs
+            max_pages = min(len(reader.pages), 250)
+            for p_idx in range(max_pages):
+                page_text = reader.pages[p_idx].extract_text() or ""
+                if not page_text.strip():
+                    continue
+                pipe_items = [
+                    it for it in _parse_text_lines(page_text, default_section=f"PDF第{p_idx + 1}页")
+                    if _is_clean_text(it["item_code"]) and _is_clean_text(it["item_name"])
+                ]
+                for it in pipe_items:
+                    key = (it["entity_category"], it["item_code"])
+                    if key not in seen:
+                        seen.add(key)
+                        it["source_page"] = str(p_idx + 1)
+                        items.append(it)
+                items.extend(_extract_official_pdf_lines(page_text, p_idx + 1, seen))
+                if len(items) >= 3000:
+                    break
+        except Exception:
+            pypdf_ok = False
+
+        # 2. Fallback only for synthetic plain-text test PDFs (strictly rejecting binary mojibake)
+        if not items and not pypdf_ok:
+            decoded = content.decode("utf-8", errors="ignore")
+            chunks = re.findall(r"\(([^()]{4,500})\)", decoded)
+            clean_chunks = [c for c in chunks if "|" in c and _is_clean_text(c)]
+            if clean_chunks:
+                items = _parse_text_lines("\n".join(clean_chunks), default_section="PDF正文")
+
         if not items:
-            raise ValueError("PDF 文件未提取到可解析的结构化文本条目（扫描件或加密 PDF 请先 OCR 后重试）")
+            raise ValueError("PDF 文件未提取到可解析的结构化条目（扫描件或加密 PDF 请先 OCR 后重试）")
         return items
 
     # xls fallback (tab-delimited or text)

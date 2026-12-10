@@ -18,7 +18,6 @@ import { InsuranceAuditPage } from './pages/InsuranceAuditPage';
 import { IntelligentAnalysisPage } from './pages/IntelligentAnalysisPage';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
-import { ReservedPage } from './pages/ReservedPage';
 import { SystemPage } from './pages/SystemPage';
 
 const TargetsBudgetPage = lazy(() => import('./pages/TargetsBudgetPage'));
@@ -28,6 +27,7 @@ const ReportCenterPage = lazy(() => import('./pages/ReportCenterPage'));
 const QuickUploadPage = lazy(() => import('./pages/QuickUploadPage'));
 const ClinicalCompliancePage = lazy(() => import('./pages/ClinicalCompliancePage'));
 const DrgMigrationPage = lazy(() => import('./pages/DrgMigrationPage'));
+const ClinicalPathwayPage = lazy(() => import('./pages/ClinicalPathwayPage'));
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -97,8 +97,9 @@ export const App: React.FC = () => {
               <Route path="insurance-audit" element={<InsuranceAuditPage />} />
               <Route path="tcm" element={<Navigate to="/drg-migration" replace />} />
               <Route path="data-center" element={<DataCenterPage />} />
-              <Route path="reserved/pathway" element={<ReservedPage moduleKey="pathway" />} />
-              <Route path="reserved/reports" element={<ReservedPage moduleKey="reports" />} />
+              <Route path="clinical-pathway" element={<Suspense fallback={<Spin />}><ClinicalPathwayPage /></Suspense>} />
+              <Route path="reserved/pathway" element={<Navigate to="/clinical-pathway" replace />} />
+              <Route path="reserved/reports" element={<Navigate to="/reports" replace />} />
               <Route path="system" element={<SystemPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

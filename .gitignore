@@ -24,6 +24,7 @@ backend/.env
 *.sqlite*
 data/uploads/*
 !data/uploads/.gitkeep
+data/drg_documents/
 
 # Logs & OS
 *.log
