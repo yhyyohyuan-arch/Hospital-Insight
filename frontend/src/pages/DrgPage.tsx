@@ -17,6 +17,7 @@ import {
   Typography,
 } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
+import { useSearchParams } from 'react-router-dom';
 import { EChartBox } from '../components/EChartBox';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
@@ -27,6 +28,7 @@ const { Title, Text } = Typography;
 
 export const DrgPage: React.FC = () => {
   const { user, moneyUnit } = useAuth();
+  const [searchParams] = useSearchParams();
   const [departments, setDepartments] = useState<any[]>([]);
   const [departmentId, setDepartmentId] = useState<number | undefined>(
     user?.role === 'dept_director' && user.department_id ? user.department_id : undefined
@@ -42,6 +44,15 @@ export const DrgPage: React.FC = () => {
       setDepartments(res.data.filter((d: any) => d.has_drg))
     );
   }, []);
+
+  useEffect(() => {
+    if (user?.role === 'dept_director') return;
+    const deptParam = searchParams.get('dept');
+    if (deptParam && departments.length > 0) {
+      const matched = departments.find((d) => d.name === deptParam || d.name.includes(deptParam));
+      if (matched && matched.id !== departmentId) setDepartmentId(matched.id);
+    }
+  }, [searchParams, departments, user?.role]);
 
   useEffect(() => {
     setLoading(true);

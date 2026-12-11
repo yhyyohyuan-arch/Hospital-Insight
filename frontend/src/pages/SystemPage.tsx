@@ -99,6 +99,25 @@ export const SystemPage: React.FC = () => {
                   <Form.Item name="tcm_reimbursement_target_pct" label="中医特色政策参考目标（%）" rules={[{ required: true }]}>
                     <InputNumber min={1} max={100} style={{ width: '100%' }} />
                   </Form.Item>
+                  <Form.Item name="audit_exam_ratio_pct" label="医保五合理·检查费占比预警线（%）" rules={[{ required: true }]}>
+                    <InputNumber min={5} max={90} style={{ width: '100%' }} />
+                  </Form.Item>
+                  <Form.Item name="audit_drug_ratio_pct" label="医保五合理·药占比预警线（%）" rules={[{ required: true }]}>
+                    <InputNumber min={5} max={90} style={{ width: '100%' }} />
+                  </Form.Item>
+                  <Form.Item name="audit_consumable_ratio_pct" label="医保五合理·耗材占比预警线（%）" rules={[{ required: true }]}>
+                    <InputNumber min={5} max={90} style={{ width: '100%' }} />
+                  </Form.Item>
+                  <Form.Item name="region_climate_profile" label="区域气候与农忙节律配置" rules={[{ required: true }]}>
+                    <Select
+                      options={[
+                        { value: 'default', label: '通用地区（中原/江淮农忙与节假日）' },
+                        { value: 'north', label: '北方地区（春耕 / 秋收 / 供暖季呼吸高峰）' },
+                        { value: 'south', label: '南方地区（双抢农忙 / 梅雨汛期 / 高温）' },
+                        { value: 'southwest', label: '西南地区（插秧 / 秋收 / 湿冷冬春季）' },
+                      ]}
+                    />
+                  </Form.Item>
                   {canEditSettings && (
                     <Button type="primary" htmlType="submit">
                       保存配置

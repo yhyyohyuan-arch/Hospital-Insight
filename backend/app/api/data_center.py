@@ -109,6 +109,118 @@ def reset_demo(
     return result
 
 
+def _sqlite_db_file(db: Session):
+    from pathlib import Path
+
+    bind = db.get_bind()
+    if bind is None or bind.dialect.name != "sqlite":
+        return None
+    raw = bind.url.database
+    if not raw or raw == ":memory:":
+        return None
+    p = Path(raw)
+    return p if p.is_file() else None
+
+
+def _create_sqlite_backup(db: Session, tag: str = "manual") -> str | None:
+    """Snapshot local SQLite database into data/backups before destructive actions (keep latest 10)."""
+    import sqlite3
+    from datetime import datetime
+
+    src = _sqlite_db_file(db)
+    if not src:
+        return None
+    backup_dir = src.parent / "backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dst = backup_dir / f"snapshot_{ts}_{tag}.db"
+    src_conn = sqlite3.connect(str(src))
+    dst_conn = sqlite3.connect(str(dst))
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+    # Retain latest 10 snapshots
+    snaps = sorted(backup_dir.glob("snapshot_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in snaps[10:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    return dst.name
+
+
+@router.get("/backups")
+def list_backups(
+    _user: User = Depends(require_roles("super_admin", "ops_manager")),
+    db: Session = Depends(get_db),
+):
+    from datetime import datetime
+
+    src = _sqlite_db_file(db)
+    if not src:
+        return {"supported": False, "items": []}
+    backup_dir = src.parent / "backups"
+    if not backup_dir.exists():
+        return {"supported": True, "items": []}
+    snaps = sorted(backup_dir.glob("snapshot_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return {
+        "supported": True,
+        "items": [
+            {
+                "filename": p.name,
+                "size_kb": round(p.stat().st_size / 1024, 1),
+                "created_at": datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            for p in snaps
+        ],
+    }
+
+
+@router.post("/backups/create")
+def create_manual_backup(
+    current_user: User = Depends(require_roles("super_admin", "ops_manager")),
+    db: Session = Depends(get_db),
+):
+    name = _create_sqlite_backup(db, tag="manual")
+    if not name:
+        raise HTTPException(status_code=400, detail="当前数据库非本地 SQLite，请使用 PostgreSQL pg_dump 备份")
+    write_audit_log(db, current_user, "create_backup", name, {"filename": name})
+    return {"created": True, "filename": name}
+
+
+@router.post("/backups/{filename}/restore")
+def restore_backup(
+    filename: str,
+    current_user: User = Depends(require_roles("super_admin")),
+    db: Session = Depends(get_db),
+):
+    import re
+    import sqlite3
+
+    if not re.fullmatch(r"snapshot_[0-9_a-zA-Z-]+\.db", filename):
+        raise HTTPException(status_code=400, detail="非法备份文件名")
+    src = _sqlite_db_file(db)
+    if not src:
+        raise HTTPException(status_code=400, detail="当前数据库非本地 SQLite")
+    snap = src.parent / "backups" / filename
+    if not snap.is_file():
+        raise HTTPException(status_code=404, detail="备份文件不存在")
+
+    # Take a safety snapshot before restoring
+    _create_sqlite_backup(db, tag="before_restore")
+    db.close()
+    src_conn = sqlite3.connect(str(snap))
+    dst_conn = sqlite3.connect(str(src))
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+    return {"restored": True, "filename": filename}
+
+
 @router.delete("/batches/{batch_id}")
 def delete_batch(
     batch_id: int,
@@ -126,6 +238,8 @@ def delete_batch(
     batch = db.query(DataBatch).filter(DataBatch.id == batch_id).first()
     if not batch:
         raise HTTPException(status_code=404, detail="导入批次不存在")
+
+    backup_name = _create_sqlite_backup(db, tag="before_del_batch")
 
     batch_code = batch.batch_code
     filename = batch.filename
@@ -156,6 +270,7 @@ def delete_batch(
         "batch_id": batch_id,
         "batch_code": batch_code,
         "filename": filename,
+        "backup_snapshot": backup_name,
         "deleted_ops": del_ops,
         "deleted_drg": del_drg,
         "deleted_fee": del_fee,
@@ -192,6 +307,7 @@ def clear_all_business_data(
         "alembic_version",
     }
     bind = db.get_bind()
+    backup_name = _create_sqlite_backup(db, tag="before_clear")
     table_names = sa_inspect(bind).get_table_names()
     cleared_tables = 0
     is_sqlite = bind.dialect.name == "sqlite"
@@ -216,7 +332,11 @@ def clear_all_business_data(
         if is_sqlite:
             db.execute(text("PRAGMA foreign_keys=ON"))
 
-    result = {"cleared_tables": cleared_tables, "removed_auto_departments": removed_auto_depts}
+    result = {
+        "cleared_tables": cleared_tables,
+        "removed_auto_departments": removed_auto_depts,
+        "backup_snapshot": backup_name,
+    }
     write_audit_log(db, current_user, "clear_all_business_data", "data_center", result)
     return result
 

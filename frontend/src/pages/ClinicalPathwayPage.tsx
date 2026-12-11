@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Row, Select, Space, Spin, Statistic, Table, Tabs, Tag, Typography } from 'antd';
 import { BranchesOutlined, DownloadOutlined } from '@ant-design/icons';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
 
 const { Title, Text } = Typography;
 
 export const ClinicalPathwayPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [deptId, setDeptId] = useState<number | undefined>(undefined);
   const [depts, setDepts] = useState<Array<{ id: number; name: string }>>([]);
@@ -15,6 +17,14 @@ export const ClinicalPathwayPage: React.FC = () => {
   useEffect(() => {
     api.get('/api/v1/system/departments').then((r) => setDepts(r.data || [])).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const deptParam = searchParams.get('dept');
+    if (deptParam && depts.length > 0) {
+      const matched = depts.find((d) => d.name === deptParam || d.name.includes(deptParam));
+      if (matched && matched.id !== deptId) setDeptId(matched.id);
+    }
+  }, [searchParams, depts]);
 
   useEffect(() => {
     setLoading(true);

@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Card, Drawer, message, Select, Space, Spin, Table, Tag, Typography } from 'antd';
+import { Button, Card, Drawer, Empty, message, Select, Space, Spin, Table, Tag, Typography } from 'antd';
 import { FileAddOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 
 const { Title, Text } = Typography;
 
 export const ReportCenterPage: React.FC = () => {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [reportType, setReportType] = useState('monthly');
@@ -78,6 +80,18 @@ export const ReportCenterPage: React.FC = () => {
             rowKey="id"
             dataSource={items}
             pagination={{ pageSize: 8 }}
+            locale={{
+              emptyText: (
+                <Empty description="暂无已生成的经营分析报告，点击下方按钮即可基于当前数据一键生成">
+                  <Space>
+                    <Button type="primary" loading={generating} onClick={handleGenerate}>
+                      立即生成报告
+                    </Button>
+                    <Button onClick={() => navigate('/quick-upload')}>去数据导入</Button>
+                  </Space>
+                </Empty>
+              ),
+            }}
             columns={[
               { title: '报告标题', dataIndex: 'title', key: 'title' },
               { title: '类型', dataIndex: 'report_type', key: 'type', render: (v) => <Tag>{v}</Tag> },

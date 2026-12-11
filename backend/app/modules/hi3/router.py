@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -486,24 +486,77 @@ def review_drg_version(
     return {"id": ver.id, "version_code": ver.version_code, "review_status": ver.review_status, "is_rules_complete": ver.is_rules_complete}
 
 
+def _bg_parse_full_pdf(document_id: int) -> None:
+    from app.core.database import SessionLocal
+    from app.modules.hi3.drg_version_service import parse_document_bytes
+
+    db = SessionLocal()
+    try:
+        doc = db.query(Hi3DrgPolicyDocument).filter(Hi3DrgPolicyDocument.id == document_id).first()
+        if not doc or not doc.stored_path:
+            return
+        from pathlib import Path
+        import json
+
+        content = Path(doc.stored_path).read_bytes()
+        parsed = parse_document_bytes(doc.file_ext, content, parse_all_pages=True)
+        db.query(Hi3DrgParsedItem).filter(Hi3DrgParsedItem.document_id == doc.id).delete(synchronize_session=False)
+        for item in parsed:
+            db.add(
+                Hi3DrgParsedItem(
+                    version_id=doc.version_id,
+                    document_id=doc.id,
+                    entity_category=item["entity_category"],
+                    item_code=item["item_code"],
+                    item_name=item["item_name"],
+                    applicable_scope=item["applicable_scope"],
+                    attributes_json=json.dumps(item["attributes"], ensure_ascii=False),
+                    source_page=item["source_page"],
+                    source_section=item["source_section"],
+                    source_table_ref=item["source_table_ref"],
+                    evidence_text=item["evidence_text"],
+                )
+            )
+        doc.parse_status = "parsed"
+        doc.parse_error = None
+        doc.parsed_item_count = len(parsed)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        doc = db.query(Hi3DrgPolicyDocument).filter(Hi3DrgPolicyDocument.id == document_id).first()
+        if doc:
+            doc.parse_status = "failed"
+            doc.parse_error = f"后台全量解析失败: {exc}"
+            db.commit()
+    finally:
+        db.close()
+
+
 @router.post("/api/drg-versions/{version_id}/documents")
 async def upload_drg_document(
     version_id: int,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     is_supplement: bool = Form(False),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     content = await file.read()
+    fname = file.filename or "upload.csv"
     try:
-        return upload_and_parse_document(
+        res = upload_and_parse_document(
             db,
             version_id=version_id,
-            filename=file.filename or "upload.csv",
+            filename=fname,
             content=content,
             uploaded_by=user.username,
             is_supplement=is_supplement,
         )
+        # For large PDFs (> 4 MB), schedule background full-document parse so no pages are truncated
+        if fname.lower().endswith(".pdf") and len(content) > 4 * 1024 * 1024 and not res.get("duplicate_detected"):
+            background_tasks.add_task(_bg_parse_full_pdf, res["document_id"])
+            res["background_full_parse_scheduled"] = True
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

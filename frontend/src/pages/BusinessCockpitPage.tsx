@@ -15,7 +15,7 @@ import {
   Typography,
 } from 'antd';
 import { ArrowRightOutlined, RadarChartOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { EChartBox } from '../components/EChartBox';
 import { api } from '../services/api';
 import { tLabel } from '../utils/zhLabels';
@@ -24,9 +24,10 @@ const { Title, Text } = Typography;
 
 export const BusinessCockpitPage: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [month, setMonth] = useState<string | undefined>(undefined);
+  const [month, setMonth] = useState<string | undefined>(() => searchParams.get('month') || undefined);
   const [data, setData] = useState<any>(null);
   const [recentExternal, setRecentExternal] = useState<{
     window: string;
@@ -61,6 +62,11 @@ export const BusinessCockpitPage: React.FC = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const qm = searchParams.get('month');
+    if (qm && qm !== month) setMonth(qm);
+  }, [searchParams]);
 
   useEffect(() => {
     load(month);
@@ -141,6 +147,19 @@ export const BusinessCockpitPage: React.FC = () => {
         message={`数据质量状态：${data.data_quality?.status === 'complete' ? '完整' : '部分待核验'}（未闭环质控项 ${data.data_quality?.unresolved_issues ?? 0} 条）`}
         description={data.data_quality?.confidence_note}
       />
+
+      {(() => {
+        const kpiMap = Object.fromEntries((data.kpis || []).map((k: any) => [k.metric_id, Number(k.value || 0)]));
+        const isDrgDerived = (kpiMap.outpatient_visits ?? 0) === 0 && (kpiMap.discharges ?? 0) > 0;
+        return isDrgDerived ? (
+          <Alert
+            type="warning"
+            showIcon
+            message="派生口径提示：当前经营趋势由 DRG 住院结算明细自动派生"
+            description="目前仅包含住院 DRG 结算口径（不含门急诊人次与非 DRG 收入）；在「数据中心 / 数据导入」上传医院经营日报后，系统将自动切换为全院财务完整口径。"
+          />
+        ) : null;
+      })()}
 
       <Row gutter={[16, 16]}>
         {(data.kpis || []).map((kpi: any) => (

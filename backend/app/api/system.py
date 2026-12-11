@@ -30,6 +30,10 @@ class HospitalConfigUpdate(BaseModel):
     anomaly_threshold_pct: Optional[float] = Field(default=None, ge=1.0, le=200.0)
     consecutive_decline_periods: Optional[int] = Field(default=None, ge=2, le=6)
     tcm_reimbursement_target_pct: Optional[float] = Field(default=None, ge=1.0, le=100.0)
+    audit_exam_ratio_pct: Optional[float] = Field(default=None, ge=5.0, le=90.0)
+    audit_drug_ratio_pct: Optional[float] = Field(default=None, ge=5.0, le=90.0)
+    audit_consumable_ratio_pct: Optional[float] = Field(default=None, ge=5.0, le=90.0)
+    region_climate_profile: Optional[str] = Field(default=None, pattern="^(default|north|south|southwest)$")
 
 
 class UserCreateRequest(BaseModel):
@@ -88,6 +92,10 @@ def get_hospital_settings(
         "anomaly_threshold_pct": hosp.anomaly_threshold_pct,
         "consecutive_decline_periods": hosp.consecutive_decline_periods,
         "tcm_reimbursement_target_pct": hosp.tcm_reimbursement_target_pct,
+        "audit_exam_ratio_pct": hosp.audit_exam_ratio_pct,
+        "audit_drug_ratio_pct": hosp.audit_drug_ratio_pct,
+        "audit_consumable_ratio_pct": hosp.audit_consumable_ratio_pct,
+        "region_climate_profile": hosp.region_climate_profile,
         "updated_at": hosp.updated_at.isoformat() if hosp.updated_at else None,
     }
 
@@ -290,8 +298,9 @@ class SmartNavRequest(BaseModel):
 def smart_navigation(
     payload: SmartNavRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    from app.modules.data_processing.qwen_router_service import NAV_CATALOG, resolve_smart_navigation
+    from app.modules.smart_nav.service import NAV_CATALOG, resolve_smart_navigation
 
     perms = set(ROLE_PERMISSIONS.get(current_user.role, []))
     allowed = {item["route"] for item in NAV_CATALOG}
@@ -300,4 +309,5 @@ def smart_navigation(
         allowed.discard("/quick-upload")
     if "settings:read" not in perms and "users:manage" not in perms:
         allowed.discard("/system")
-    return resolve_smart_navigation(payload.query, allowed_routes=allowed)
+    dept_names = [d.name for d in db.query(Department).filter(Department.is_active == True).all()]  # noqa: E712
+    return resolve_smart_navigation(payload.query, allowed_routes=allowed, department_names=dept_names)

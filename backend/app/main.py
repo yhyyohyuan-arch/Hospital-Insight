@@ -38,9 +38,27 @@ from app.modules.drg_intelligence.router import router as drg_intel_router
 from app.modules.drg_intelligence.seed_synthetic import seed_drg_intelligence_foundation
 
 
+def _ensure_hospital_columns() -> None:
+    """Idempotently add newly introduced Hospital settings columns on existing DBs."""
+    from sqlalchemy import inspect as sa_inspect
+
+    cols = {c["name"] for c in sa_inspect(engine).get_columns("hospitals")}
+    ddls = [
+        ("audit_exam_ratio_pct", "ALTER TABLE hospitals ADD COLUMN audit_exam_ratio_pct FLOAT NOT NULL DEFAULT 26.0"),
+        ("audit_drug_ratio_pct", "ALTER TABLE hospitals ADD COLUMN audit_drug_ratio_pct FLOAT NOT NULL DEFAULT 38.0"),
+        ("audit_consumable_ratio_pct", "ALTER TABLE hospitals ADD COLUMN audit_consumable_ratio_pct FLOAT NOT NULL DEFAULT 32.0"),
+        ("region_climate_profile", "ALTER TABLE hospitals ADD COLUMN region_climate_profile VARCHAR(32) NOT NULL DEFAULT 'default'"),
+    ]
+    with engine.begin() as conn:
+        for col_name, ddl in ddls:
+            if col_name not in cols:
+                conn.execute(text(ddl))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _ensure_hospital_columns()
     db = SessionLocal()
     try:
         upgrade_hi3(engine)

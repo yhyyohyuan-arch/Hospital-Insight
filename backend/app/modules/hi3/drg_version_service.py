@@ -237,7 +237,7 @@ def _parse_text_lines(text: str, default_section: str = "正文") -> list[dict[s
     return items
 
 
-def parse_document_bytes(file_ext: str, content: bytes) -> list[dict[str, Any]]:
+def parse_document_bytes(file_ext: str, content: bytes, parse_all_pages: bool = False) -> list[dict[str, Any]]:
     """Deterministically parse CSV, XLSX, DOCX, PDF, or XLS policy documents."""
     ext = file_ext.lower().lstrip(".")
     if ext not in SUPPORTED_EXTS:
@@ -300,8 +300,8 @@ def parse_document_bytes(file_ext: str, content: bytes) -> list[dict[str, Any]]:
 
             reader = PdfReader(io.BytesIO(content))
             pypdf_ok = True
-            # Scan up to 250 pages / 3,000 items to keep interactive uploads responsive on 1800+ page specs
-            max_pages = min(len(reader.pages), 250)
+            max_pages = len(reader.pages) if parse_all_pages else min(len(reader.pages), 250)
+            max_items = 50000 if parse_all_pages else 3000
             for p_idx in range(max_pages):
                 page_text = reader.pages[p_idx].extract_text() or ""
                 if not page_text.strip():
@@ -317,7 +317,7 @@ def parse_document_bytes(file_ext: str, content: bytes) -> list[dict[str, Any]]:
                         it["source_page"] = str(p_idx + 1)
                         items.append(it)
                 items.extend(_extract_official_pdf_lines(page_text, p_idx + 1, seen))
-                if len(items) >= 3000:
+                if len(items) >= max_items:
                     break
         except Exception:
             pypdf_ok = False

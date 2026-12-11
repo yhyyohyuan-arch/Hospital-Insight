@@ -20,8 +20,11 @@ backend/.env
 
 # Local Database & Uploaded Sensitive Data
 *.db
+*.db-wal
+*.db-shm
 *.db.bak*
 *.sqlite*
+data/backups/
 data/uploads/*
 !data/uploads/.gitkeep
 data/drg_documents/

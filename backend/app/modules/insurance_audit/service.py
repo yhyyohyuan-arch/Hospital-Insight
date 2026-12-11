@@ -3,7 +3,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.tables import CaseFeeDetail, Department, DrgCase
+from app.models.tables import CaseFeeDetail, Department, DrgCase, Hospital
 from app.modules.ai.generator import RESERVED_NOTICE
 
 
@@ -17,6 +17,10 @@ def audit_single_case(db: Session, case: DrgCase, group_avg_los: float) -> dict[
     """
     dept = db.get(Department, case.department_id)
     fees = db.query(CaseFeeDetail).filter(CaseFeeDetail.case_no == case.case_no).all()
+    hosp = db.query(Hospital).first()
+    exam_limit = float(getattr(hosp, "audit_exam_ratio_pct", None) or 26.0)
+    drug_limit = float(getattr(hosp, "audit_drug_ratio_pct", None) or 38.0)
+    cons_limit = float(getattr(hosp, "audit_consumable_ratio_pct", None) or 32.0)
 
     dimensions: list[dict[str, Any]] = []
 
@@ -37,12 +41,12 @@ def audit_single_case(db: Session, case: DrgCase, group_avg_los: float) -> dict[
             "evidence_provenance": f"病案号 {case.case_no} 费用明细清单",
             "manual_verify_required": "核对检验/影像报告单及医嘱记录，确认是否因病情变化复查或误计费。",
         })
-    elif case.exam_ratio > 26.0:
+    elif case.exam_ratio > exam_limit:
         dimensions.append({
             "dimension": "合理检查",
             "verdict": "疑似风险",
             "involved_amount": round(sum(f.amount for f in exam_items), 2),
-            "finding": f"检查检验费用占比达 {case.exam_ratio:.2f}%（高于 26.00% 监控线）。",
+            "finding": f"检查检验费用占比达 {case.exam_ratio:.2f}%（高于 {exam_limit:.2f}% 监控线）。",
             "rule_reference": "二级医院单病种检查占比监控参考线。",
             "evidence_provenance": f"病案号 {case.case_no} 结算明细",
             "manual_verify_required": "需结合病程记录与检验结果核查检查项目与主诊断相关性。",
@@ -62,12 +66,12 @@ def audit_single_case(db: Session, case: DrgCase, group_avg_los: float) -> dict[
     abx_items = [f for f in fees if f.is_antibiotic]
     abx_amt = round(sum(f.amount for f in abx_items), 2)
     abx_ratio = round((abx_amt / case.total_cost) * 100.0, 2) if case.total_cost else 0.0
-    if case.drug_ratio > 38.0 or abx_ratio > 15.0:
+    if case.drug_ratio > drug_limit or abx_ratio > 15.0:
         dimensions.append({
             "dimension": "合理用药",
             "verdict": "疑似风险",
             "involved_amount": abx_amt if abx_ratio > 15.0 else round(case.total_cost * case.drug_ratio / 100.0, 2),
-            "finding": f"药品费用占比 {case.drug_ratio:.2f}%，抗菌药物占比 {abx_ratio:.2f}%（金额 {abx_amt:.2f} 元），高于参考监控阈值。",
+            "finding": f"药品费用占比 {case.drug_ratio:.2f}%（监控线 {drug_limit:.2f}%），抗菌药物占比 {abx_ratio:.2f}%（金额 {abx_amt:.2f} 元），高于参考监控阈值。",
             "rule_reference": "抗菌药物临床应用管理办法及药占比监控参考指标。",
             "evidence_provenance": f"病案号 {case.case_no} 药品费用明细",
             "manual_verify_required": "药剂科及临床需结合微生物送检结果、用药指征及疗程人工复核。",
@@ -130,12 +134,12 @@ def audit_single_case(db: Session, case: DrgCase, group_avg_los: float) -> dict[
             "evidence_provenance": f"病案号 {case.case_no} 床位计费数量与首页质控字段",
             "manual_verify_required": "财务科与病案室联合核对入出院时间、床位费明细及诊断编码。",
         })
-    elif case.consumable_ratio > 32.0:
+    elif case.consumable_ratio > cons_limit:
         dimensions.append({
             "dimension": "合理收费",
             "verdict": "疑似风险",
             "involved_amount": round(case.total_cost * case.consumable_ratio / 100.0, 2),
-            "finding": f"耗材费用占比达 {case.consumable_ratio:.2f}%（高于 32.00% 预警线），需核实高值耗材计费依据与条码追溯。",
+            "finding": f"耗材费用占比达 {case.consumable_ratio:.2f}%（高于 {cons_limit:.2f}% 预警线），需核实高值耗材计费依据与条码追溯。",
             "rule_reference": "医用耗材收费规范与高值耗材追溯要求。",
             "evidence_provenance": f"病案号 {case.case_no} 耗材费用明细",
             "manual_verify_required": "核查耗材使用登记与手术记录是否一致。",

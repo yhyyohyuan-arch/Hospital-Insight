@@ -5,6 +5,7 @@ import {
   Card,
   Descriptions,
   Drawer,
+  Empty,
   Form,
   Input,
   InputNumber,
@@ -18,7 +19,7 @@ import {
   Typography,
 } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { tLabel } from '../utils/zhLabels';
 
@@ -33,6 +34,7 @@ const EFFECT_COLOR: Record<string, string> = {
 };
 
 export const ImprovementTrackingPage: React.FC = () => {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<any[]>([]);
@@ -131,6 +133,18 @@ export const ImprovementTrackingPage: React.FC = () => {
             rowKey={(r) => r.case.case_id}
             dataSource={items}
             pagination={{ pageSize: 8 }}
+            locale={{
+              emptyText: (
+                <Empty description="暂无经营改进事项，可新建改进项或从异常发现中心一键发起">
+                  <Space>
+                    <Button type="primary" onClick={() => setCreateOpen(true)}>
+                      新建改进事项
+                    </Button>
+                    <Button onClick={() => navigate('/anomalies')}>去异常发现中心</Button>
+                  </Space>
+                </Empty>
+              ),
+            }}
             columns={[
               { title: '改进事项', key: 'title', render: (_, r) => r.case.title },
               { title: '目标指标', key: 'metric', render: (_, r) => <Tag>{tLabel(r.case.target_metric_id)}</Tag> },

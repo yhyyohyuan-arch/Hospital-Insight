@@ -471,6 +471,19 @@ class ExternalEventService:
 
         min_d, max_d = min(dates), max(dates)
         years = sorted({d.year for d in dates})
+        from app.models.tables import Hospital
+
+        hosp = self.db.query(Hospital).first()
+        profile = getattr(hosp, "region_climate_profile", "default") or "default"
+        # Regional spring-planting & autumn-harvest windows (start_month, end_month)
+        ag_profiles = {
+            "south": ((3, 4), (10, 11)),
+            "southwest": ((4, 5), (8, 9)),
+            "north": ((4, 5), (9, 10)),
+            "default": ((4, 5), (9, 10)),
+        }
+        (sp_m1, sp_m2), (ah_m1, ah_m2) = ag_profiles.get(profile, ag_profiles["default"])
+        # Exact lunar Spring Festival dates 2022–2035
         cny_dates = {
             2022: date(2022, 2, 1),
             2023: date(2023, 1, 22),
@@ -478,11 +491,21 @@ class ExternalEventService:
             2025: date(2025, 1, 29),
             2026: date(2026, 2, 17),
             2027: date(2027, 2, 6),
+            2028: date(2028, 1, 26),
+            2029: date(2029, 2, 13),
+            2030: date(2030, 2, 3),
+            2031: date(2031, 1, 23),
+            2032: date(2032, 2, 11),
+            2033: date(2033, 1, 31),
+            2034: date(2034, 2, 19),
+            2035: date(2035, 2, 8),
         }
 
         templates: List[Tuple[str, str, str, date, date, str]] = []
         for yr in years:
             cny = cny_dates.get(yr, date(yr, 2, 1))
+            sp_end_day = 30 if sp_m2 in (4, 6, 9, 11) else 31
+            ah_end_day = 30 if ah_m2 in (4, 6, 9, 11) else 31
             templates.extend([
                 (
                     f"SEASON-{yr}-SPRING-FESTIVAL",
@@ -496,17 +519,17 @@ class ExternalEventService:
                     f"SEASON-{yr}-SPRING-PLANTING",
                     "agricultural_season",
                     f"{yr}年农村春耕播种农忙期",
-                    date(yr, 4, 1),
-                    date(yr, 5, 31),
-                    "农村春耕播种农忙季，非急诊住院与择期就医需求易出现阶段性回落。",
+                    date(yr, sp_m1, 1),
+                    date(yr, sp_m2, sp_end_day),
+                    f"农村春耕播种农忙季（{sp_m1}-{sp_m2}月，地区配置：{profile}），非急诊住院与择期就医需求易出现阶段性回落。",
                 ),
                 (
                     f"SEASON-{yr}-AUTUMN-HARVEST",
                     "agricultural_season",
                     f"{yr}年农村秋收农忙期",
-                    date(yr, 9, 1),
-                    date(yr, 10, 31),
-                    "农村秋收农忙季，县域及周边农村患者住院意愿下降，农忙结束后常出现补看病回升。",
+                    date(yr, ah_m1, 1),
+                    date(yr, ah_m2, ah_end_day),
+                    f"农村秋收农忙季（{ah_m1}-{ah_m2}月，地区配置：{profile}），县域及周边农村患者住院意愿下降，农忙结束后常出现补看病回升。",
                 ),
                 (
                     f"SEASON-{yr}-WINTER-FLU",
@@ -585,15 +608,107 @@ class ExternalEventService:
         now_utc = datetime.now(timezone.utc)
         week_ago_utc = now_utc - timedelta(days=7)
 
-        # 1. Determine active/upcoming seasonal rule for current 7-day window
+        # 1. Determine active/upcoming seasonal rule for current 7-day window (region-aware)
         cny_dates = {
+            2022: date(2022, 2, 1),
+            2023: date(2023, 1, 22),
+            2024: date(2024, 2, 10),
             2025: date(2025, 1, 29),
             2026: date(2026, 2, 17),
             2027: date(2027, 2, 6),
+            2028: date(2028, 1, 26),
+            2029: date(2029, 2, 13),
+            2030: date(2030, 2, 3),
+            2031: date(2031, 1, 23),
+            2032: date(2032, 2, 11),
+            2033: date(2033, 1, 31),
+            2034: date(2034, 2, 19),
+            2035: date(2035, 2, 8),
         }
         cny = cny_dates.get(today.year, date(today.year, 2, 1))
         next_cny = cny_dates.get(today.year + 1, date(today.year + 1, 2, 1))
         days_to_cny = (cny - today).days if (cny - today).days >= -15 else (next_cny - today).days
+
+        from app.models.tables import Hospital
+        hosp = self.db.query(Hospital).first()
+        profile = (hosp.region_climate_profile if hosp and hosp.region_climate_profile else "default").strip().lower()
+
+        if profile == "south":
+            agri_rules = [
+                (
+                    "SPRING-PLANTING",
+                    "agricultural_season",
+                    "南方春插育秧农忙期",
+                    today.month in (3, 4),
+                    "down",
+                    "南方春插农忙期非急诊住院意愿下降，建议加强慢病随访与农闲期复诊预约。",
+                ),
+                (
+                    "DOUBLE-RUSH",
+                    "agricultural_season",
+                    "南方双抢农忙与高温期",
+                    today.month in (7, 8),
+                    "down",
+                    "双抢农忙叠加高温，农村择期住院回落但热射病/心脑急诊抬头，建议做好急诊备班。",
+                ),
+            ]
+        elif profile == "north":
+            agri_rules = [
+                (
+                    "SPRING-PLANTING",
+                    "agricultural_season",
+                    "北方春耕播种农忙期",
+                    today.month in (4, 5),
+                    "down",
+                    "北方春耕农忙季非急诊住院意愿下降，建议加强慢病随访与农闲期复诊预约。",
+                ),
+                (
+                    "AUTUMN-HARVEST",
+                    "agricultural_season",
+                    "北方秋收农忙期",
+                    today.month in (9, 10),
+                    "down",
+                    "秋收农忙季住院量易阶段性回落，农忙结束后常出现补看病小高峰，建议做好床位弹性排班。",
+                ),
+            ]
+        elif profile == "southwest":
+            agri_rules = [
+                (
+                    "SPRING-PLANTING",
+                    "agricultural_season",
+                    "西南春播插秧农忙期",
+                    today.month in (4, 5),
+                    "down",
+                    "西南插秧农忙季非急诊住院意愿下降，建议加强慢病随访与农闲期复诊预约。",
+                ),
+                (
+                    "AUTUMN-HARVEST",
+                    "agricultural_season",
+                    "西南秋收农忙期",
+                    today.month in (8, 9),
+                    "down",
+                    "秋收农忙季住院量易阶段性回落，建议提前衔接节后复诊。",
+                ),
+            ]
+        else:
+            agri_rules = [
+                (
+                    "SPRING-PLANTING",
+                    "agricultural_season",
+                    "农村春耕播种农忙期",
+                    today.month in (4, 5),
+                    "down",
+                    "春耕农忙季农村患者非急诊住院意愿下降，建议加强慢病随访与农闲期复诊预约。",
+                ),
+                (
+                    "AUTUMN-HARVEST",
+                    "agricultural_season",
+                    "农村秋收农忙期",
+                    today.month in (9, 10),
+                    "down",
+                    "秋收农忙季住院量易阶段性回落，农忙结束后常出现补看病小高峰，建议做好床位弹性排班。",
+                ),
+            ]
 
         seasonal_rules = [
             (
@@ -604,22 +719,7 @@ class ExternalEventService:
                 "down",
                 "临近春节期间择期住院减少、患者集中提前出院，建议提前排布手术档期与节后复诊衔接。",
             ),
-            (
-                "SPRING-PLANTING",
-                "agricultural_season",
-                "农村春耕播种农忙期",
-                today.month in (4, 5),
-                "down",
-                "春耕农忙季农村患者非急诊住院意愿下降，建议加强慢病随访与农闲期复诊预约。",
-            ),
-            (
-                "AUTUMN-HARVEST",
-                "agricultural_season",
-                "农村秋收农忙期",
-                today.month in (9, 10),
-                "down",
-                "秋收农忙季住院量易阶段性回落，农忙结束后常出现补看病小高峰，建议做好床位弹性排班。",
-            ),
+            *agri_rules,
             (
                 "WINTER-FLU",
                 "epidemic",

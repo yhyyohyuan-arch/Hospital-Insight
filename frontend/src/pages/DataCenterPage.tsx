@@ -38,6 +38,8 @@ export const DataCenterPage: React.FC = () => {
   const canWrite = hasPermission('data_center:write');
 
   const [batches, setBatches] = useState<any[]>([]);
+  const [backups, setBackups] = useState<any[]>([]);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [quality, setQuality] = useState<any[]>([]);
   const [aliases, setAliases] = useState<any[]>([]);
   const [feeMappings, setFeeMappings] = useState<any[]>([]);
@@ -57,6 +59,7 @@ export const DataCenterPage: React.FC = () => {
 
   const loadAll = () => {
     api.get('/api/v1/data-center/batches').then((r) => setBatches(r.data));
+    api.get('/api/v1/data-center/backups').then((r) => setBackups(r.data?.items || [])).catch(() => {});
     api.get('/api/v1/data-center/quality').then((r) => setQuality(r.data));
     api.get('/api/v1/data-center/mappings/departments').then((r) => setAliases(r.data));
     api.get('/api/v1/data-center/mappings/fee-categories').then((r) => setFeeMappings(r.data));
@@ -140,6 +143,32 @@ export const DataCenterPage: React.FC = () => {
       loadAll();
     } catch (err: any) {
       message.error(err?.response?.data?.detail || '删除批次失败');
+    }
+  };
+
+  const handleCreateBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const res = await api.post('/api/v1/data-center/backups/create');
+      message.success(`已创建数据库快照：${res.data.filename}`);
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '创建快照失败');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async (filename: string) => {
+    setBackupBusy(true);
+    try {
+      await api.post(`/api/v1/data-center/backups/${encodeURIComponent(filename)}/restore`);
+      message.success(`已从快照「${filename}」恢复数据库，正在刷新页面数据`);
+      loadAll();
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '恢复快照失败');
+    } finally {
+      setBackupBusy(false);
     }
   };
 
@@ -303,6 +332,57 @@ export const DataCenterPage: React.FC = () => {
                                   >
                                     <Button size="small" danger icon={<DeleteOutlined />}>
                                       删除
+                                    </Button>
+                                  </Popconfirm>
+                                ),
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  </Card>
+                  <Card
+                    title="数据库快照备份与一键恢复（执行删除/清空前自动备份，保留最近 10 份）"
+                    size="small"
+                    extra={
+                      canWrite ? (
+                        <Button size="small" type="primary" loading={backupBusy} onClick={handleCreateBackup}>
+                          立即创建快照
+                        </Button>
+                      ) : null
+                    }
+                  >
+                    <Table
+                      rowKey="filename"
+                      size="small"
+                      pagination={false}
+                      dataSource={backups}
+                      locale={{ emptyText: '暂无快照记录，可在右上角手动创建或执行删除操作时自动生成' }}
+                      columns={[
+                        { title: '快照文件', dataIndex: 'filename' },
+                        {
+                          title: '大小',
+                          dataIndex: 'size_kb',
+                          width: 110,
+                          align: 'right',
+                          render: (v: number) => (v >= 1024 ? `${(v / 1024).toFixed(2)} MB` : `${v} KB`),
+                        },
+                        { title: '创建时间', dataIndex: 'created_at', width: 180 },
+                        ...(canWrite
+                          ? [
+                              {
+                                title: '操作',
+                                width: 100,
+                                render: (_: any, r: any) => (
+                                  <Popconfirm
+                                    title="确认从此快照恢复数据库？"
+                                    description={`恢复前系统会自动备份当前状态，随后用「${r.filename}」覆盖当前数据`}
+                                    okText="确认恢复"
+                                    cancelText="取消"
+                                    onConfirm={() => handleRestoreBackup(r.filename)}
+                                  >
+                                    <Button size="small" loading={backupBusy}>
+                                      恢复
                                     </Button>
                                   </Popconfirm>
                                 ),

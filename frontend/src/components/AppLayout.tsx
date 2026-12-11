@@ -148,11 +148,16 @@ export const AppLayout: React.FC = () => {
     setNavLoading(true);
     try {
       const res = await api.post('/api/v1/system/smart-nav', { query: q });
-      const { route, label, reason, routed_by } = res.data;
-      navigate(route);
+      const { route, label, reason, routed_by, params } = res.data;
+      const qs = new URLSearchParams();
+      if (params?.dept) qs.set('dept', params.dept);
+      if (params?.month) qs.set('month', params.month);
+      const targetUrl = qs.toString() ? `${route}?${qs.toString()}` : route;
+      navigate(targetUrl);
       setNavQuery('');
+      const paramHint = [params?.dept, params?.month].filter(Boolean).join(' · ');
       message.success(
-        `${routed_by === 'qwen' ? 'Qwen 智能跳转' : '已跳转'}至「${label}」${reason ? `（${reason}）` : ''}`
+        `${routed_by === 'qwen' ? 'Qwen 智能跳转' : '已跳转'}至「${label}」${paramHint ? ` [${paramHint}]` : ''}${reason ? `（${reason}）` : ''}`
       );
     } catch {
       const fallback = quickNavItems.find(

@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Card,
+  Empty,
   Form,
   Input,
   InputNumber,
@@ -17,12 +18,14 @@ import {
   Typography,
 } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { tLabel } from '../utils/zhLabels';
 
 const { Title, Text } = Typography;
 
 export const TargetsBudgetPage: React.FC = () => {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
@@ -90,6 +93,18 @@ export const TargetsBudgetPage: React.FC = () => {
             rowKey="target_code"
             dataSource={items}
             pagination={false}
+            locale={{
+              emptyText: (
+                <Empty description="暂无经营预算目标，请先新增目标或导入医院经营数据">
+                  <Space>
+                    <Button type="primary" onClick={() => setOpen(true)}>
+                      新增目标
+                    </Button>
+                    <Button onClick={() => navigate('/quick-upload')}>去数据导入</Button>
+                  </Space>
+                </Empty>
+              ),
+            }}
             columns={[
               { title: '目标编码', dataIndex: 'target_code', key: 'code' },
               { title: '周期', key: 'p', render: (_, r) => <Tag>{tLabel(r.period_type)} / {r.period_label}</Tag> },

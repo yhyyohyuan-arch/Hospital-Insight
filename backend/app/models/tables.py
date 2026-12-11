@@ -27,6 +27,10 @@ class Hospital(Base):
     anomaly_threshold_pct: Mapped[float] = mapped_column(Float, default=20.0, nullable=False)
     consecutive_decline_periods: Mapped[int] = mapped_column(Integer, default=2, nullable=False)
     tcm_reimbursement_target_pct: Mapped[float] = mapped_column(Float, default=40.0, nullable=False)
+    audit_exam_ratio_pct: Mapped[float] = mapped_column(Float, default=26.0, nullable=False)
+    audit_drug_ratio_pct: Mapped[float] = mapped_column(Float, default=38.0, nullable=False)
+    audit_consumable_ratio_pct: Mapped[float] = mapped_column(Float, default=32.0, nullable=False)
+    region_climate_profile: Mapped[str] = mapped_column(String(32), default="default", nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
